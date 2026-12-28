@@ -1,0 +1,32 @@
+{
+  "name": "kuai-lai-zhuang-da-yun",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "《快来撞大运》— 大运重卡创飞穿越三大抽象位面的像素 Roguelike",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "audit:items": "tsx scripts/auditItems.ts",
+    "audit:sim": "tsx scripts/auditItems.ts 1000 --sim",
+    "sim:runs": "tsx scripts/simRuns.ts"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zustand": "^5.0.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "~5.7.2",
+    "vite": "^6.0.5"
+  }
+}

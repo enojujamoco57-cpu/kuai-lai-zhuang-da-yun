@@ -1,0 +1,232 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   抽象像素风视觉基调：暗色赛博/街机底色 + 像素边框 + 高对比度高亮词条
+--------------------------------------------------------------------------- */
+@theme {
+  --color-abyss-950: #05060a;
+  --color-abyss-900: #0b0f1a;
+  --color-abyss-800: #131a2b;
+  --color-abyss-700: #1c2440;
+  --color-abyss-600: #2a3555;
+  --color-abyss-500: #3b4a75;
+
+  --color-neon-cyan: #22d3ee;
+  --color-neon-pink: #ff6ec7;
+  --color-neon-yellow: #ffe14d;
+  --color-neon-green: #4ade80;
+  --color-neon-red: #ff4d4f;
+  --color-neon-orange: #ff9f1c;
+  --color-neon-purple: #a78bfa;
+
+  --font-pixel: "Zpix", "Fusion Pixel 12px Proportional SC", "Ark Pixel 12px proportional zh_cn",
+    "Microsoft YaHei", "PingFang SC", "Noto Sans SC", ui-monospace, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: #05060a;
+  overscroll-behavior: none;
+}
+
+body {
+  font-family: var(--font-pixel);
+  -webkit-font-smoothing: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  color: #e8eaf2;
+}
+
+canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+  touch-action: manipulation;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* ---------- 像素风工具类 ---------- */
+
+/* 硬边像素描边：外圈黑边 + 内圈高光 */
+.px-border {
+  border: 3px solid #0d0d14;
+  box-shadow:
+    inset 0 0 0 2px #2a3555,
+    0 0 0 2px #0d0d14;
+}
+
+/* 像素按钮：斜面高光，按下位移 2px */
+.px-btn {
+  position: relative;
+  border: 3px solid #0d0d14;
+  box-shadow:
+    inset -3px -3px 0 rgba(0, 0, 0, 0.35),
+    inset 3px 3px 0 rgba(255, 255, 255, 0.12),
+    0 3px 0 #0d0d14;
+  transition: transform 40ms steps(1), box-shadow 40ms steps(1), filter 80ms;
+}
+.px-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    inset 3px 3px 0 rgba(0, 0, 0, 0.35),
+    0 0 0 #0d0d14;
+}
+.px-btn:disabled {
+  filter: grayscale(0.85) brightness(0.6);
+}
+
+/* 像素硬阴影文字 */
+.px-text {
+  text-shadow:
+    2px 2px 0 #0d0d14,
+    -1px -1px 0 #0d0d14,
+    1px -1px 0 #0d0d14,
+    -1px 1px 0 #0d0d14;
+}
+
+/* 大标题式像素字：粗描边 + 偏移投影 */
+.px-title {
+  text-shadow:
+    3px 3px 0 #0d0d14,
+    -2px -2px 0 #0d0d14,
+    2px -2px 0 #0d0d14,
+    -2px 2px 0 #0d0d14,
+    6px 6px 0 #1c2440;
+}
+
+/* 切角像素容器（去掉四角 6px） */
+.px-corners {
+  clip-path: polygon(
+    0 6px,
+    6px 6px,
+    6px 0,
+    calc(100% - 6px) 0,
+    calc(100% - 6px) 6px,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    6px calc(100% - 6px),
+    0 calc(100% - 6px)
+  );
+}
+
+/* 街机扫描线覆盖层 */
+.scanlines {
+  position: relative;
+}
+.scanlines::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 2px, transparent 2px 4px);
+  mix-blend-mode: multiply;
+}
+
+/* 细滚动条 */
+.px-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #2a3555 transparent;
+}
+.px-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.px-scroll::-webkit-scrollbar-thumb {
+  background: #2a3555;
+}
+.px-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 网格底纹（赛博地面感） */
+.bg-grid {
+  background-image:
+    linear-gradient(rgba(34, 211, 238, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.06) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* 跳动闪烁（大招就绪 / 高亮词条） */
+@keyframes px-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.animate-blink {
+  animation: px-blink 0.6s steps(1) infinite;
+}
+
+@keyframes px-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.animate-pop {
+  animation: px-pop 200ms steps(4) both;
+}
+
+@keyframes px-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+.animate-shake {
+  animation: px-shake 120ms steps(2) 2;
+}
+
+@keyframes px-slide-up {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.animate-slide-up {
+  animation: px-slide-up 160ms steps(4) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-blink,
+  .animate-pop,
+  .animate-shake,
+  .animate-slide-up {
+    animation: none;
+  }
+}
