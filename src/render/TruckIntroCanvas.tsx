@@ -77,6 +77,8 @@ export default function TruckIntroCanvas({ worldId, mode, introKey, onFinish }: 
       dpr = Math.min(window.devicePixelRatio || 1, 3);
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -339,7 +341,7 @@ export default function TruckIntroCanvas({ worldId, mode, introKey, onFinish }: 
 
   return (
     <div ref={wrapRef} className="relative h-full w-full cursor-pointer" onClick={() => finishRef.current()}>
-      <canvas ref={canvasRef} className="absolute inset-0" />
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
     </div>
   );
 }

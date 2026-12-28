@@ -64,6 +64,8 @@ export default function MapCanvas() {
       dpr = Math.min(window.devicePixelRatio || 1, 3);
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -292,7 +294,7 @@ export default function MapCanvas() {
 
   return (
     <div ref={wrapRef} className="relative h-full w-full">
-      <canvas ref={canvasRef} className="absolute inset-0 touch-manipulation" onPointerDown={onPointerDown} />
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-manipulation" style={{ imageRendering: 'pixelated' }} onPointerDown={onPointerDown} />
     </div>
   );
 }
