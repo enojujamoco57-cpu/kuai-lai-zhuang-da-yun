@@ -9,6 +9,7 @@
 import { ICON_SPRITES } from './pixelSpritesIcons';
 import { CREATURE_SPRITES } from './pixelSpritesCreatures';
 import { CHAOS_SPRITES } from './pixelSpritesChaos';
+import { V2_SPRITES } from './pixelSpritesV2';
 
 export const SPRITE_PALETTE: Record<string, string> = {
   k: '#0d0d14', // 描边黑
@@ -1070,7 +1071,8 @@ export const SPRITES: Record<string, SpriteDef> = {
 
 // 二期精灵（独立文件，按需扩充）：物品图标 / 新世界地砖 / 新世界怪物 / 跟班 / 大运重卡
 // v1.3 混沌抽象扩展包：24×24 像素大手势 / 混沌装备图标 / 乱入精英怪 / 抽象奇遇插画
-Object.assign(SPRITES, ICON_SPRITES, CREATURE_SPRITES, CHAOS_SPRITES);
+// v2.0 三大新位面与混沌加料精灵
+Object.assign(SPRITES, ICON_SPRITES, CREATURE_SPRITES, CHAOS_SPRITES, V2_SPRITES);
 
 export const FALLBACK_SPRITE_ID = 'emo_question';
 
@@ -1083,6 +1085,20 @@ export interface DrawSpriteOptions {
   alpha?: number;
   /** 覆盖色（受击白闪等）：返回该颜色的纯色剪影 */
   tint?: string;
+}
+
+let customCanvasFactory: (() => HTMLCanvasElement) | null = null;
+
+/** 允许小游戏等无 DOM 运行时注入离屏画布工厂（如 tt.createCanvas） */
+export function setCanvasFactory(factory: () => HTMLCanvasElement): void {
+  customCanvasFactory = factory;
+}
+
+function createOffscreenCanvas(): HTMLCanvasElement {
+  if (customCanvasFactory) return customCanvasFactory();
+  const g = globalThis as unknown as { tt?: { createCanvas?: () => HTMLCanvasElement } };
+  if (g.tt?.createCanvas) return g.tt.createCanvas();
+  return document.createElement('canvas');
 }
 
 const cache = new Map<string, HTMLCanvasElement>();
@@ -1100,7 +1116,7 @@ export function getSpriteCanvas(id: string): HTMLCanvasElement {
   const rows = normalizeRows(def.rows);
   const w = rows[0].length;
   const h = rows.length;
-  const canvas = document.createElement('canvas');
+  const canvas = createOffscreenCanvas();
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
@@ -1125,7 +1141,7 @@ export function getTintedCanvas(id: string, tint: string): HTMLCanvasElement {
   const hit = cache.get(key);
   if (hit) return hit;
   const src = getSpriteCanvas(id);
-  const canvas = document.createElement('canvas');
+  const canvas = createOffscreenCanvas();
   canvas.width = src.width;
   canvas.height = src.height;
   const ctx = canvas.getContext('2d');

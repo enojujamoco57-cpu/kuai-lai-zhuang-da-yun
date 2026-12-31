@@ -31,13 +31,13 @@ const { getStats } = await import('../src/engine/runActions');
 const { getItem, ALL_ITEMS } = await import('../src/data/items');
 const { eventsOfWorld, ALL_EVENTS } = await import('../src/data/events');
 const { epitaphOf } = await import('../src/engine/metaSystem');
-const { getCompanion } = await import('../src/data/companions');
-const { WORLDS, WORLD_IDS, endingInfo } = await import('../src/data/worlds');
+const { getCompanion, ALL_COMPANIONS } = await import('../src/data/companions');
+const { WORLDS, WORLD_IDS, endingInfo, healSpriteOf, drinkSpriteOf } = await import('../src/data/worlds');
 const { MAP_SIZE } = await import('../src/engine/types');
 const chaosMode = await import('../src/engine/chaosMode');
 const chaosPack = await import('../src/data/chaosMemePack');
 const { getEnemy, ALL_ENEMIES } = await import('../src/data/enemies');
-const { SPRITES, getSpriteSize } = await import('../src/render/pixelSprites');
+const { SPRITES, SPRITE_PALETTE, getSpriteSize } = await import('../src/render/pixelSprites');
 type WorldId = (typeof WORLD_IDS)[number];
 type EventChoice = import('../src/engine/types').EventChoice;
 type GameEventDef = import('../src/engine/types').GameEventDef;
@@ -477,31 +477,52 @@ if (outroStats.seen < totalBattlesAtLeast) v13Errors.push(`outro 观察次数过
 if (outroStats.badDuration > 0) v13Errors.push(`outro 时长异常 ×${outroStats.badDuration}`);
 if (outroStats.lockFail > 0) v13Errors.push(`outro 期间大招/嘴炮未锁定 ×${outroStats.lockFail}`);
 console.log(`  ${outroStats.badDuration + outroStats.lockFail === 0 ? '✅' : '❌'} 终结演出：观察到 ${outroStats.seen} 次（普通 1.1s / Boss 1.6s / 战败 1.5s）· 时长异常 ${outroStats.badDuration} · 按钮锁定失败 ${outroStats.lockFail}`);
-// 2) 混沌包完整性
+// 2) 混沌包 & v2.0 资产与调色板完整性
 const chaosItems = ALL_ITEMS.filter((i) => i.world === 'chaos');
 const chaosEnemies = ALL_ENEMIES.filter((e) => e.chaos);
 const chaosEvents = ALL_EVENTS.filter((e) => e.chaos && !/_\d$/.test(e.id));
 const chaosEventAll = ALL_EVENTS.filter((e) => e.chaos);
-if (chaosItems.length !== 20) v13Errors.push(`混沌装备应为 20 件，实际 ${chaosItems.length}`);
-if (chaosEnemies.length !== 8) v13Errors.push(`乱入精英应为 8 只，实际 ${chaosEnemies.length}`);
-if (chaosEvents.length !== 15) v13Errors.push(`抽象奇遇应为 15 个，实际 ${chaosEvents.length}`);
+if (chaosItems.length !== 28) v13Errors.push(`混沌装备应为 28 件，实际 ${chaosItems.length}`);
+if (chaosEnemies.length !== 12) v13Errors.push(`乱入精英应为 12 只，实际 ${chaosEnemies.length}`);
+if (chaosEvents.length !== 23) v13Errors.push(`抽象奇遇应为 23 个，实际 ${chaosEvents.length}`);
 const deathIds = Object.keys(chaosPack.CHAOS_DEATHS);
-if (deathIds.length !== 12 || deathIds.some((id) => epitaphOf(id).title === '离奇暴毙')) v13Errors.push('12 条新抽象死因未全部合入死因表');
+if (deathIds.length !== 20 || deathIds.some((id) => epitaphOf(id).title === '离奇暴毙')) v13Errors.push('20 条新抽象死因未全部合入死因表');
+const worldSprites = WORLD_IDS.flatMap((w) => [WORLDS[w].fogSprite, WORLDS[w].floorSprite, healSpriteOf(w), drinkSpriteOf(w)]);
 const missingSprites = [
-  ...chaosItems.map((i) => i.spriteId),
-  ...chaosEnemies.map((e) => e.spriteId),
-  ...chaosEventAll.map((e) => e.spriteId),
-  'gesture_yixiafanshang',
-  'gesture_67',
-  'gesture_nose',
+  ...new Set([
+    ...ALL_ITEMS.map((i) => i.spriteId),
+    ...ALL_ENEMIES.map((e) => e.spriteId),
+    ...ALL_EVENTS.map((e) => e.spriteId),
+    ...ALL_COMPANIONS.map((c) => c.spriteId),
+    ...worldSprites,
+    'gesture_yixiafanshang',
+    'gesture_67',
+    'gesture_nose',
+  ]),
 ].filter((id) => !SPRITES[id]);
 if (missingSprites.length > 0) v13Errors.push(`缺少精灵：${missingSprites.slice(0, 10).join(', ')}${missingSprites.length > 10 ? ' …' : ''}`);
+const badPaletteChars: string[] = [];
+for (const [sid, def] of Object.entries(SPRITES)) {
+  if (!def.rows.length) {
+    badPaletteChars.push(`${sid}(empty)`);
+    continue;
+  }
+  const w0 = def.rows[0].length;
+  for (let rIdx = 0; rIdx < def.rows.length; rIdx++) {
+    const row = def.rows[rIdx];
+    if (row.length !== w0) badPaletteChars.push(`${sid}#${rIdx}(len=${row.length}!=${w0})`);
+    for (const ch of row) {
+      if (ch !== '.' && !SPRITE_PALETTE[ch]) badPaletteChars.push(`${sid}:'${ch}'`);
+    }
+  }
+}
+if (badPaletteChars.length > 0) v13Errors.push(`精灵矩阵/调色板异常：${badPaletteChars.slice(0, 8).join(', ')}`);
 for (const g of ['gesture_yixiafanshang', 'gesture_67', 'gesture_nose'] as const) {
   const size = getSpriteSize(g);
   if (!SPRITES[g] || size.w !== 24 || size.h !== 24) v13Errors.push(`手势精灵 ${g} 不是 24×24（实际 ${size.w}×${size.h}）`);
 }
 console.log(
-  `  ${chaosItems.length === 20 && chaosEnemies.length === 8 && chaosEvents.length === 15 && deathIds.length === 12 && missingSprites.length === 0 ? '✅' : '❌'} 混沌包：装备 ${chaosItems.length}/20 · 乱入精英 ${chaosEnemies.length}/8 · 抽象奇遇 ${chaosEvents.length}/15（含链式步骤共 ${chaosEventAll.length}）· 新死因 ${deathIds.length}/12 · 弹幕词库 ${chaosPack.CHAOS_DANMAKU.length} · 缺失精灵 ${missingSprites.length}`,
+  `  ${chaosItems.length === 28 && chaosEnemies.length === 12 && chaosEvents.length === 23 && deathIds.length === 20 && missingSprites.length === 0 && badPaletteChars.length === 0 ? '✅' : '❌'} 全资产校验：全装备 ${ALL_ITEMS.length} · 混沌 ${chaosItems.length}/28 · 乱入精英 ${chaosEnemies.length}/12 · 抽象奇遇 ${chaosEvents.length}/23（含链式共 ${chaosEventAll.length}）· 新死因 ${deathIds.length}/20 · 缺失精灵 ${missingSprites.length} · 调色板错误 ${badPaletteChars.length}`,
 );
 // 3) 抽象浓度开关：normal 下混沌内容不得进入任何池子；chaos 下应能抽到
 const { rollGrant } = await import('../src/engine/loot');
@@ -553,13 +574,12 @@ void getEnemy;
 for (const e of v13Errors) console.log(`  ❌ ${e}`);
 
 // ---------------------------------------------------------------------------
-// 定向验证：九大结局可达 + 跨局记忆（前世墓碑 / Boss 嘲讽回怼）
+// 定向验证：十八大结局可达 + 跨局记忆（前世墓碑 / Boss 嘲讽回怼）
 // ---------------------------------------------------------------------------
-console.log('\n—— 定向验证：九大结局 & 跨局记忆 ——');
+console.log('\n—— 定向验证：十八大结局 & 跨局记忆 ——');
 const bossOf = (w: WorldId) => WORLDS[w].bossId;
 const deadByBoss = (w: WorldId) => ({ worldId: w, outcome: 'dead', ending: 'none', deathSource: bossOf(w), signatureItem: null, killer: bossOf(w), epitaph: '测试' });
 // 隐藏结局 → Boss 门前写入的削弱 flag：flag 生效即证明该隐藏线可走通
-// （God 局可能随机同时走通另一条隐藏线，最终结局按优先级取其一，属设计内行为）
 const HIDDEN_BOSS_FLAG: Record<string, string> = {
   corp_takeover: 'boss_takeover',
   corp_moyu_utopia: 'boss_moyu_utopia',
@@ -567,6 +587,12 @@ const HIDDEN_BOSS_FLAG: Record<string, string> = {
   xiuxian_tuihun: 'boss_xx_ecom',
   isekai_konbini: 'boss_ik_deal',
   isekai_truck: 'boss_ik_truck',
+  campus_gpa4: 'boss_cp_gpa4',
+  campus_dropout: 'boss_cp_dropout',
+  sanguo_dance: 'boss_sg_dance',
+  sanguo_unify: 'boss_sg_unify',
+  cthulhu_rule_master: 'boss_ct_rule',
+  cthulhu_alg_god: 'boss_ct_unplug',
 };
 const targeted: { name: string; world: WorldId; ending: string; inject: Parameters<typeof playRun>[2]; expectFlags?: string[] }[] = [
   { name: '大厂 · 常规', world: 'world_corp', ending: 'corp_normal', inject: {} },
@@ -578,15 +604,27 @@ const targeted: { name: string; world: WorldId; ending: string; inject: Paramete
   { name: '异世界 · 常规', world: 'world_isekai', ending: 'isekai_normal', inject: {} },
   { name: '异世界 · 隐藏 便利店', world: 'world_isekai', ending: 'isekai_konbini', inject: { flags: ['ik_konbini_ready'], relics: ['ik_rel_konbini'] } },
   { name: '异世界 · 隐藏 泥头车', world: 'world_isekai', ending: 'isekai_truck', inject: { flags: ['ik_truck_ready'], relics: ['ik_rel_truck'] } },
+  { name: '校园 · 常规', world: 'world_campus', ending: 'campus_normal', inject: {} },
+  { name: '校园 · 隐藏 满绩保研', world: 'world_campus', ending: 'campus_gpa4', inject: { flags: ['cp_gpa_ready'], relics: ['cp_rel_gpa4'] } },
+  { name: '校园 · 隐藏 退学创业', world: 'world_campus', ending: 'campus_dropout', inject: { flags: ['cp_startup_ready'], relics: ['cp_rel_dropout'] } },
+  { name: '三国 · 常规', world: 'world_sanguo', ending: 'sanguo_normal', inject: {} },
+  { name: '三国 · 隐藏 接着奏乐', world: 'world_sanguo', ending: 'sanguo_dance', inject: { flags: ['sg_dance_ready'], relics: ['sg_rel_dance'] } },
+  { name: '三国 · 隐藏 空城计', world: 'world_sanguo', ending: 'sanguo_unify', inject: { flags: ['sg_empty_ready'], relics: ['sg_rel_unify'] } },
+  { name: '怪谈 · 常规', world: 'world_cthulhu', ending: 'cthulhu_normal', inject: {} },
+  { name: '怪谈 · 隐藏 撕碎守则', world: 'world_cthulhu', ending: 'cthulhu_rule_master', inject: { flags: ['ct_rule_ready'], relics: ['ct_rel_rule'] } },
+  { name: '怪谈 · 隐藏 拔掉网线', world: 'world_cthulhu', ending: 'cthulhu_alg_god', inject: { flags: ['ct_unplug_ready', 'ct_rule_start', 'ct_rule_ready'], relics: ['ct_rel_unplug'] } },
   { name: '记忆 · 大厂 Boss 回怼', world: 'world_corp', ending: '', inject: { memory: deadByBoss('world_corp') }, expectFlags: ['memory_boss_grudge', 'boss_retorted'] },
   { name: '记忆 · 修仙 Boss 回怼', world: 'world_xiuxian', ending: '', inject: { memory: deadByBoss('world_xiuxian') }, expectFlags: ['memory_boss_grudge', 'boss_retorted'] },
   { name: '记忆 · 异世界 Boss 回怼', world: 'world_isekai', ending: '', inject: { memory: deadByBoss('world_isekai') }, expectFlags: ['memory_boss_grudge', 'boss_retorted'] },
+  { name: '记忆 · 校园 Boss 回怼', world: 'world_campus', ending: '', inject: { memory: deadByBoss('world_campus') }, expectFlags: ['memory_boss_grudge', 'boss_retorted'] },
+  { name: '记忆 · 三国 Boss 回怼', world: 'world_sanguo', ending: '', inject: { memory: deadByBoss('world_sanguo') }, expectFlags: ['memory_boss_grudge', 'boss_retorted'] },
+  { name: '记忆 · 怪谈 Boss 回怼', world: 'world_cthulhu', ending: '', inject: { memory: deadByBoss('world_cthulhu') }, expectFlags: ['memory_boss_grudge', 'boss_retorted'] },
 ];
 const targetedErrors: string[] = [];
 const endingsSeen = new Set<string>();
 for (const t of targeted) {
   const r = playRun(t.world, true, t.inject);
-  endingsSeen.add(r.ending);
+  if (r.ending && r.ending !== 'none') endingsSeen.add(r.ending);
   const needFlags = [...(t.expectFlags ?? []), ...(HIDDEN_BOSS_FLAG[t.ending] ? [HIDDEN_BOSS_FLAG[t.ending]] : [])];
   const okEnding = r.victory && Object.keys(WORLDS[t.world].endings).includes(r.ending);
   const okFlags = needFlags.every((f) => r.flags.includes(f));
@@ -599,7 +637,8 @@ for (const t of targeted) {
   const exact = t.ending === '' ? '' : r.ending === t.ending ? '（即目标结局）' : '（同时走通了另一条隐藏线）';
   console.log(`  ${problems.length === 0 ? '✅' : '❌'} ${t.name.padEnd(14, '　')} → ${endingInfo(r.ending as never).title}${exact}`);
 }
-console.log(`  定向验证覆盖结局：${endingsSeen.size}/9`);
+if (endingsSeen.size < 18) targetedErrors.push(`十八大结局未全部覆盖：${endingsSeen.size}/18`);
+console.log(`  定向验证覆盖结局：${endingsSeen.size}/18`);
 const totalErrors = errs.length + targetedErrors.length + wiringErrors.length + v13Errors.length;
-console.log(totalErrors === 0 ? '🎉 v1.3 全部验证通过：整局不变量 · 九大结局 · 跨局记忆 · 终结演出 · 混沌抽象扩展包 · 抽象浓度开关' : `❌ 共 ${totalErrors} 处问题`);
+console.log(totalErrors === 0 ? '🎉 v2.0 全部验证通过：整局不变量 · 十八大结局 · 全资产调色板 · 跨局记忆 · 终结演出 · 混沌扩展包' : `❌ 共 ${totalErrors} 处问题`);
 process.exit(totalErrors === 0 ? 0 : 1);

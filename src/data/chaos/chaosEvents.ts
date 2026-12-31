@@ -877,4 +877,320 @@ export const CHAOS_EVENTS: GameEventDef[] = [
       },
     ],
   },
+
+  // =====================================================================
+  // 16. 「动物园夜游守则（撕掉的那一页）」
+  // =====================================================================
+  {
+    id: 'evt_chaos_zoo_trip',
+    title: '「动物园夜游守则」',
+    spriteId: 'ev_chaos_zoo_trip',
+    floors: [1, 2, 3],
+    world: 'all',
+    chaos: true,
+    weight: 1,
+    description:
+      '路边公告栏里贴着一张沾满黑渍的《动物园游览守则》：「1. 大象耳朵很大，请不要相信水母区地图；2. 若看见蓝衣管理员在喂食兔子，请立刻……」后面一半被一只毛茸茸的爪子撕走了。',
+    codexLine: '如果看见大象长着兔子的牙齿，请迅速前往海洋馆买一杯冰美式。',
+    choices: [
+      {
+        id: 'follow_blue',
+        text: '顺着蓝衣管理员的方向走',
+        check: { stat: 'spd', difficulty: 0.5 },
+        hint: '速度检定 · 成功避开异变拿装备 / 失败遭规则反噬 -16 HP',
+        onSuccess: {
+          log: '你假装自己也是一只找不到北的水母，完美融入背景噪音，顺手从海洋馆柜台捡回一件强力规则遗物。',
+          grantRandomItem: { kind: 'relic', minRarity: 'rare' },
+        },
+        onFail: {
+          log: '你刚走到狮子园门口，所有兔子的头同时一百八十度转了过来！吓得你连滚带爬掉了一大管血。',
+          hpDelta: -16,
+        },
+      },
+      {
+        id: 'rewrite',
+        text: '掏出圆珠笔在守则底下加一条：「禁止扣血」',
+        onSuccess: {
+          log: '写完那一刻，空气中传来一声叹息：「……行吧，这届游客真难带。」一只看不见的爪子给你塞了笔补偿费。',
+          goldDelta: 22,
+          energyDelta: 15,
+        },
+      },
+    ],
+  },
+
+  // =====================================================================
+  // 17. 「帕鲁打工面试现场」
+  // =====================================================================
+  {
+    id: 'evt_chaos_palworld_offer',
+    title: '「帕鲁打工面试现场」',
+    spriteId: 'ev_chaos_palworld_offer',
+    floors: [1, 2, 3],
+    world: 'all',
+    chaos: true,
+    weight: 1,
+    description:
+      '一台自助招工机竖在十字路口，屏幕循环播放：「诚聘帕鲁：每日仅工作 23.5 小时，提供免费红色野莓管饱！老实肯干者优先发放帕鲁球认证工牌！」旁边蹲着两只帕鲁正在拿镐子敲地面。',
+    codexLine: '只要你足够像帕鲁，老板就真的会把你丢进矿场。',
+    choices: [
+      {
+        id: 'work_hard',
+        text: '现场拧螺丝打工半小时',
+        onSuccess: {
+          log: '你拧螺丝速度比流水线还快，工头感动得流下两行热泪，当场给你发了一笔高薪加班费。',
+          goldDelta: 30,
+          hpDelta: -4,
+        },
+      },
+      {
+        id: 'steal_ball',
+        text: '趁机把旁边的粉色装备框抱走',
+        check: { stat: 'luck', difficulty: 0.5 },
+        hint: '运气检定 50% · 摸走盲盒 / 失败被工头发现扣血',
+        onSuccess: {
+          log: '工头正在开早会，你神不知鬼不觉拖走了一整箱高配装备盲盒！',
+          grantRandomItem: { kind: 'equipment', minRarity: 'rare' },
+        },
+        onFail: {
+          log: '「你不干，怎么还敢顺东西？」两只帕鲁抡着锤子追了你三条街。',
+          hpDelta: -10,
+        },
+      },
+    ],
+  },
+
+  // =====================================================================
+  // 18. 「404 Not Found 神秘暗门」
+  // =====================================================================
+  {
+    id: 'evt_chaos_404_door',
+    title: '「404 Not Found 暗门」',
+    spriteId: 'ev_chaos_404_door',
+    floors: [1, 2, 3],
+    world: 'all',
+    chaos: true,
+    weight: 1,
+    description:
+      '本该是一堵水泥墙的地方突然浮现出一扇闪烁着马赛克的门，门牌只印着三个大字：「404」。门缝里时不时飘出「网页已丢失」「请检查网络连接」和金币叮当响的声音。',
+    codexLine: '只要你不去刷新页面，BUG 就会变成你的外挂。',
+    choices: [
+      {
+        id: 'kick_router',
+        text: '一脚踢进去捡漏',
+        check: { stat: 'atk', difficulty: 0.55 },
+        hint: '攻击检定 · 成功卡进后台仓库拿紫装 / 失败遭 404 乱码雷击',
+        onSuccess: {
+          log: '你一脚踹开马赛克门，发现里面堆满程序员忘删的测试道具！随便捡了一件紫装出来。',
+          grantRandomItem: { kind: 'equipment', minRarity: 'epic' },
+        },
+        onFail: {
+          log: '「502 Bad Gateway！」门里喷出一股强电流把你电成了爆炸头！',
+          hpDelta: -18,
+        },
+      },
+      {
+        id: 'refresh',
+        text: '按 F5 礼貌刷新两次',
+        onSuccess: {
+          log: '页面重新加载完成！你的血条与能量莫名其妙同步刷新回满一大截！',
+          healPercent: 0.15,
+          energyDelta: 25,
+        },
+      },
+    ],
+  },
+
+  // =====================================================================
+  // 19. 「草台班子临时搭台」
+  // =====================================================================
+  {
+    id: 'evt_chaos_caotai_stage',
+    title: '「草台班子临时搭台」',
+    spriteId: 'ev_chaos_caotai_stage',
+    floors: [1, 2, 3],
+    world: 'all',
+    chaos: true,
+    weight: 1,
+    description:
+      '几个戴着塑料皇冠的路人正用木板和纸箱在空地中央拼一个舞台，旁边横幅写着：「宇宙第一跨界巅峰决赛（缺一名拉二胡或挨打的替补）」。导演拿着保温杯问你能不能顶个场。',
+    codexLine: '这世上所有的名场面，背后都是两卷透明胶带粘出来的。',
+    choices: [
+      {
+        id: 'perform',
+        text: '上台来一段《退堂鼓十级》',
+        onSuccess: {
+          log: '你一首节奏极其敷衍但氛围感拉满的退堂鼓征服了所有观众，打赏的零钱直接把保温杯塞满了。',
+          goldDelta: 25,
+          energyDelta: 15,
+        },
+      },
+      {
+        id: 'loot_prop',
+        text: '用胶带帮导演固定舞台换件道具',
+        onSuccess: {
+          log: '舞台终于不晃了！导演感激涕零，把剧组压箱底的特效道具全打包塞给你。',
+          grantRandomItem: { kind: 'relic', minRarity: 'rare' },
+        },
+      },
+    ],
+  },
+
+  // =====================================================================
+  // 20. 「凌晨两点曼波电台」
+  // =====================================================================
+  {
+    id: 'evt_chaos_mambo_radio',
+    title: '「凌晨两点曼波电台」',
+    spriteId: 'ev_chaos_mambo_radio',
+    floors: [1, 2, 3],
+    world: 'all',
+    chaos: true,
+    weight: 1,
+    description:
+      '一台生锈的收音机自己亮起了绿灯，里面传出甜美又魔性的声音：「哈基米、哈基米、曼波~ 欢迎收听深夜补血频道，请选择你的今晚歌单……」',
+    codexLine: '不要小看任何一首只在二创区活着的魔性 BGM。',
+    choices: [
+      {
+        id: 'listen_mambo',
+        text: '单曲循环《曼波摇摆》（回血 + 充能）',
+        onSuccess: {
+          log: '虽然脑子已经彻底洗脑成了曼波形状，但脚步莫名轻快，伤口也愈合了一大块！',
+          healPercent: 0.18,
+          energyDelta: 20,
+        },
+      },
+      {
+        id: 'donate_coin',
+        text: '投币点播《铁山靠 Remix》',
+        requiresGold: 15,
+        hint: '花费 15 货币 · 换取高稀有装备盲盒',
+        onSuccess: {
+          log: '收音机吐出一张金光闪闪的神秘黑胶兑换券——上面缠着件强力装备！',
+          goldDelta: -15,
+          grantRandomItem: { kind: 'equipment', minRarity: 'rare' },
+        },
+      },
+    ],
+  },
+
+  // =====================================================================
+  // 21. 「冰红茶曼巴深夜球场」
+  // =====================================================================
+  {
+    id: 'evt_chaos_mamba_court',
+    title: '「曼巴深夜篮球场」',
+    spriteId: 'ev_chaos_mamba_court',
+    floors: [1, 2, 3],
+    world: 'all',
+    chaos: true,
+    weight: 1,
+    description:
+      '探照灯骤然打开，一个空荡荡的露天球场出现在你眼前。三分线外放着两瓶没开封的 2L 装冰红茶，篮板上面用粉笔写着：「你见过凌晨四点的掉落表吗？」',
+    codexLine: '冰红茶越冰，后仰跳投越离谱。',
+    choices: [
+      {
+        id: 'shoot_three',
+        text: '来一记超远后仰三分！',
+        check: { stat: 'atk', difficulty: 0.55 },
+        hint: '攻击检定 · 投中获紫装 / 投歪砸中自己 -16 HP',
+        onSuccess: {
+          log: '唰——空心入网！探照灯一闪，记分牌里掉出一件闪着紫光的传说装备箱！',
+          grantRandomItem: { kind: 'equipment', minRarity: 'epic' },
+        },
+        onFail: {
+          log: '球砸到篮筐沿以三倍速弹回来正中你鼻梁！「孩子们，这球确实有点难防……」',
+          hpDelta: -16,
+        },
+      },
+      {
+        id: 'drink_tea',
+        text: '拧开冰红茶猛灌半瓶就溜',
+        onSuccess: {
+          log: '一口冰镇甜味冲进天灵盖！瞬间清醒回血，大招能量也咕嘟嘟往上涨。',
+          healPercent: 0.14,
+          energyDelta: 30,
+        },
+      },
+    ],
+  },
+
+  // =====================================================================
+  // 22. 「《禁止反转》魔幻厨房」
+  // =====================================================================
+  {
+    id: 'evt_chaos_pan_kitchen',
+    title: '「禁止反转魔幻厨房」',
+    spriteId: 'ev_chaos_pan_kitchen',
+    floors: [1, 2, 3],
+    world: 'all',
+    chaos: true,
+    weight: 1,
+    description:
+      '路口一口悬浮的黑色大铁锅正在自己颠勺，锅底刻着四个醒目的红色大字：「禁止反转」。刚一靠近，旁边跳出字幕：【你以为这是毒锅？反转了！其实是补锅——又反转了！】',
+    codexLine: '看到第四重反转的时候，锅里的菜已经凉了。',
+    choices: [
+      {
+        id: 'eat_spoon',
+        text: '赌一赌！直接盛一勺吃下去',
+        check: { stat: 'luck', difficulty: 0.5 },
+        hint: '50% 概率 · 吃到真补药升装备 / 吃到毒菜掉 18 HP',
+        onSuccess: {
+          log: '反转成真补药了！锅底还藏着一块磨刀石，帮你把随身武器打磨了一番。',
+          upgradeSlot: 'weapon',
+          healPercent: 0.12,
+        },
+        onFail: {
+          log: '字幕跳出：【其实根本没反转，就是加了半斤朝天椒！】辣得你原地掉了一大管血。',
+          hpDelta: -18,
+        },
+      },
+      {
+        id: 'wash_pan',
+        text: '帮它刷一遍锅底换打赏',
+        onSuccess: {
+          log: '铁锅舒服得发出嗡嗡共鸣，倒出几十枚之前掉在锅灰里的硬币给你。',
+          goldDelta: 24,
+        },
+      },
+    ],
+  },
+
+  // =====================================================================
+  // 23. 「九块九拼单卡出金 Bug」
+  // =====================================================================
+  {
+    id: 'evt_chaos_lottery_bug',
+    title: '「九块九卡出金 Bug 现场」',
+    spriteId: 'ev_chaos_lottery_bug',
+    floors: [1, 2, 3],
+    world: 'all',
+    chaos: true,
+    weight: 1,
+    description:
+      '路边摆着一个快散架的扭蛋机，上面贴着纸条：「程序员手滑把出金概率多写了个零，趁热修复前赶紧薅！」旁边已经排了三个史莱姆和一只大鹅。',
+    codexLine: '每次看到「程序员忘改系数」，钱包都蠢蠢欲动。',
+    choices: [
+      {
+        id: 'pull_ten',
+        text: '交 20 货币趁 Bug 没修连抽十发！',
+        requiresGold: 20,
+        hint: '花费 20 货币 · 保底出稀有以上装备/遗物',
+        onSuccess: {
+          log: '咔哒咔哒一通乱响，金光差点照瞎你的眼睛！趁系统回档前你把最闪那件揣兜里就跑！',
+          goldDelta: -20,
+          grantRandomItem: { minRarity: 'epic' },
+        },
+      },
+      {
+        id: 'report_bug',
+        text: '截图反馈给客服换安慰奖',
+        onSuccess: {
+          log: '客服发来回执：「感谢反馈，Bug 已修复，为您发放 15 货币与少量能量作为封口费。」',
+          goldDelta: 15,
+          energyDelta: 20,
+        },
+      },
+    ],
+  },
 ];

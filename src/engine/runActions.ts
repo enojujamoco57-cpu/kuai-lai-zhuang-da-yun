@@ -311,6 +311,15 @@ export function enterFloor(run: RunState, floor: number): RunState {
     next = addGold(next, 15);
     next = pushLog(next, `V我50 优惠券生效：+15 ${cur}`, 'good');
   }
+  if (specials.includes('cp_fake_sign')) {
+    next = addGold(next, 20);
+    next = pushLog(next, `📝 伪造签名章生效：白嫖 +20 ${cur}`, 'good');
+  }
+  if (specials.includes('cx_xue_pear')) {
+    const pearHeal = Math.round(getStats(next).maxHp * 0.25);
+    next = healPlayer(next, pearHeal, `🍐 绝绝子冰糖雪梨：入层回血 +${pearHeal} HP`);
+    next = addEnergy(next, 15);
+  }
   if (specials.includes('lucky_carp')) {
     if (Math.random() < 0.3) {
       next = addGold(next, 30);
@@ -399,7 +408,10 @@ export function resolveEmptyTile(run: RunState, tile: MapTile | null): RunState 
   next = pushLog(next, pickLine(flavorOf(run.worldId).empty), 'meme');
   const specials = getStats(next).specials;
   if (specials.includes('heal_on_empty')) {
-    next = healPlayer(next, 3, '带薪拉屎 VIP 卡：翻开空地 +3 HP');
+    next = healPlayer(next, 3, '翻开空地摸鱼回血 +3 HP');
+  }
+  if (specials.includes('cp_nap')) {
+    next = healPlayer(next, 4, '图书馆占座折叠枕：小睡一下 +4 HP');
   }
   if (specials.includes('fasting')) {
     next = healPlayer(next, 3, '辟谷修仙：翻开空地再 +3 HP');

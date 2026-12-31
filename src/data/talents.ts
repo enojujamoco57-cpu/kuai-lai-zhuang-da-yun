@@ -67,6 +67,6 @@ export const CODEX_SECTIONS: CodexSection[] = [
   { kind: 'enemies', title: '怪物图鉴', emoji: '👾' },
   { kind: 'events', title: '热梗奇遇', emoji: '❓' },
   { kind: 'deaths', title: '抽象死因', emoji: '💀' },
-  { kind: 'endings', title: '九大结局', emoji: '🎬' },
+  { kind: 'endings', title: '十八大结局', emoji: '🎬' },
   { kind: 'companions', title: '搞笑跟班', emoji: '🐾' },
 ];

@@ -1,5 +1,5 @@
 // =============================================================================
-// 搞笑跟班配置（1 只全民初始 + 6 只极稀有事件跟班）
+// 搞笑跟班配置（1 只全民初始 + 12 只六大位面极稀有事件跟班）
 // =============================================================================
 
 import type { CompanionDef, CompanionId } from '../engine/types';
@@ -86,6 +86,72 @@ const LIST: CompanionDef[] = [
     world: 'world_isekai',
     rarity: 'legendary',
     codexLine: '女神的信仰值是负数，酒量是正无穷。',
+  },
+  {
+    id: 'campus_cat',
+    name: '图书馆橘座猫学长',
+    title: '早八校园 · 极稀有',
+    spriteId: 'cp_campus_cat',
+    desc: '每 2 次出手用肉垫抓挠敌人（45% 攻击）并呼噜帮你回复 3 HP。',
+    quotes: ['喵？（交作业了吗）', '呼噜呼噜～', '让开，这个座位我占了', '鱼干交出来就帮你过高数'],
+    world: 'world_campus',
+    rarity: 'legendary',
+    codexLine: '它在图书馆待了八年，比院长还熟校园卡充值点在哪。',
+  },
+  {
+    id: 'campus_scholar',
+    name: '卷王保研学霸',
+    title: '早八校园 · 极稀有',
+    spriteId: 'cp_campus_scholar',
+    desc: '进入战斗帮划重点：开局获得 15 护盾与 +20 能量；你放大招时追加 50% 批注伤害。',
+    quotes: ['这道题是送分题啊！', '重点我都给你标好了', '昨晚才刷了五套卷子', '别慌，按我整理的笔记打'],
+    world: 'world_campus',
+    rarity: 'legendary',
+    codexLine: '他说自己「昨晚完全没复习」，然后考了 99 分嫌扣 1 分太丢人。',
+  },
+  {
+    id: 'sg_zhuge',
+    name: '草台诸葛军师',
+    title: '草台三国 · 极稀有',
+    spriteId: 'cp_sg_zhuge',
+    desc: '每 2 次行动摇扇算一卦：50% 降敌防御 20%，50% 全队充能 +15。',
+    quotes: ['略懂略懂～', '卦象显示对面要破防', '我早已算到这一步（现编的）', '东风？今天气象台报西南风'],
+    world: 'world_sanguo',
+    rarity: 'legendary',
+    codexLine: '羽扇纶巾其实是为了扇风降温，计谋全靠现场即兴发挥。',
+  },
+  {
+    id: 'sg_redhare',
+    name: '日行一里的二手赤兔',
+    title: '草台三国 · 极稀有',
+    spriteId: 'cp_sg_redhare',
+    desc: '进入战斗攻速 +12%；每次行动 30% 概率突然尥蹶子冲撞敌人（55% 伤害）。',
+    quotes: ['吁——！（刹车失灵）', '今天跑了一百米，该加粮了', '九五新二手名驹，绝无事故', '别问前任车主是谁'],
+    world: 'world_sanguo',
+    rarity: 'legendary',
+    codexLine: '卖家承诺日行千里，到手发现「里」是按微信小程序步数算的。',
+  },
+  {
+    id: 'ct_tentacle',
+    name: '摸鱼触手怪・小章',
+    title: '规则怪谈 · 极稀有',
+    spriteId: 'cp_ct_tentacle',
+    desc: '每次行动后额外抽打敌人 40% 伤害，25% 概率顺便汲取 4 HP 递给你。',
+    quotes: ['别看我，我看守则呢', '触手也是按劳动法打卡的', '给，路上顺手捞的血包', '今天管理员不在，放心摸鱼'],
+    world: 'world_cthulhu',
+    rarity: 'legendary',
+    codexLine: '它有八条触手，两条拿手机，两条拿奶茶，剩下一条顺便帮你打架。',
+  },
+  {
+    id: 'ct_eye',
+    name: '弹幕监控之眼',
+    title: '规则怪谈 · 极稀有',
+    spriteId: 'cp_ct_eye',
+    desc: '进入战斗暴击率 +10%；你暴击时 35% 概率把敌人行动条推退 15 点并刷弹幕。',
+    quotes: ['抓到破绽了！', '全体弹幕护体！', '这条守则我已经录屏了', '它的后摇像个笑话'],
+    world: 'world_cthulhu',
+    rarity: 'legendary',
+    codexLine: '本来是古神装在公寓走廊的监控探头，被你用两张贴纸策反了。',
   },
 ];
 

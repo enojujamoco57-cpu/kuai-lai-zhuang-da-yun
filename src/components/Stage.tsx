@@ -8,6 +8,9 @@ const STAIRS_LABEL: Record<string, string> = {
   world_corp: '电梯口',
   world_xiuxian: '传送阵',
   world_isekai: '传送门',
+  world_campus: '楼梯口',
+  world_sanguo: '渡江渡口',
+  world_cthulhu: '午夜电梯',
 };
 
 /** 上半屏像素舞台：按阶段切换 迷雾地图 / 像素战斗 / 事件插画；终结演出期间点击可跳过 */

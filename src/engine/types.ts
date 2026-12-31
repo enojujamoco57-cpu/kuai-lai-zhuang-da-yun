@@ -4,11 +4,17 @@
 
 // ---------- 基础枚举 ----------
 
-/** 五大羁绊标签：赛博摸鱼 / 红温爆击 / 抽象嘴炮 / 玄学赌狗 / 开挂代打 */
-export type SynergyTag = 'moyu' | 'hongwen' | 'chouxiang' | 'dugou' | 'kaigua';
+/** 六大羁绊标签：赛博摸鱼 / 红温爆击 / 抽象嘴炮 / 玄学赌狗 / 开挂代打 / 规则献祭 */
+export type SynergyTag = 'moyu' | 'hongwen' | 'chouxiang' | 'dugou' | 'kaigua' | 'guaitan';
 
-/** 三大位面 */
-export type WorldId = 'world_corp' | 'world_xiuxian' | 'world_isekai';
+/** 六大位面 */
+export type WorldId =
+  | 'world_corp'
+  | 'world_xiuxian'
+  | 'world_isekai'
+  | 'world_campus'
+  | 'world_sanguo'
+  | 'world_cthulhu';
 
 /** 品质稀有度：白 / 蓝 / 紫 / 金 */
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
@@ -285,7 +291,13 @@ export type CompanionId =
   | 'sword_spirit'
   | 'pill_furnace'
   | 'megumin'
-  | 'aqua';
+  | 'aqua'
+  | 'campus_cat'
+  | 'campus_scholar'
+  | 'sg_zhuge'
+  | 'sg_redhare'
+  | 'ct_tentacle'
+  | 'ct_eye';
 
 export interface CompanionDef {
   id: CompanionId;
@@ -515,7 +527,7 @@ export interface ShopOffer {
   spriteId: string;
 }
 
-/** 9 个结局 + 未定 */
+/** 18 个结局 + 未定 */
 export type EndingKind =
   | 'none'
   | 'corp_normal'
@@ -526,7 +538,16 @@ export type EndingKind =
   | 'xiuxian_tuihun'
   | 'isekai_normal'
   | 'isekai_konbini'
-  | 'isekai_truck';
+  | 'isekai_truck'
+  | 'campus_normal'
+  | 'campus_gpa4'
+  | 'campus_dropout'
+  | 'sanguo_normal'
+  | 'sanguo_dance'
+  | 'sanguo_unify'
+  | 'cthulhu_normal'
+  | 'cthulhu_rule_master'
+  | 'cthulhu_alg_god';
 
 /** 上局记忆（跨局因果） */
 export interface RunMemory {

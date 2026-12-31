@@ -133,6 +133,12 @@ const BOSS_DEBUFF_FLAGS: Record<string, string> = {
   boss_xx_pdd: 'pdd',
   boss_ik_deal: 'konbini_deal',
   boss_ik_truck: 'truck',
+  boss_cp_gpa4: 'campus_gpa4',
+  boss_cp_dropout: 'campus_dropout',
+  boss_sg_dance: 'sanguo_dance',
+  boss_sg_unify: 'sanguo_unify',
+  boss_ct_rule: 'cthulhu_rule_master',
+  boss_ct_unplug: 'cthulhu_alg_god',
   boss_retorted: 'retort',
 };
 
@@ -144,6 +150,12 @@ const DEBUFF_ENDINGS: [string, EndingKind][] = [
   ['tuihun_ecom', 'xiuxian_tuihun'],
   ['konbini_deal', 'isekai_konbini'],
   ['truck', 'isekai_truck'],
+  ['campus_gpa4', 'campus_gpa4'],
+  ['campus_dropout', 'campus_dropout'],
+  ['sanguo_dance', 'sanguo_dance'],
+  ['sanguo_unify', 'sanguo_unify'],
+  ['cthulhu_rule_master', 'cthulhu_rule_master'],
+  ['cthulhu_alg_god', 'cthulhu_alg_god'],
 ];
 
 /** 根据 flags 汇总 Boss 战前置削弱 */
@@ -210,6 +222,10 @@ function pumpCombat(now: number, forcedDt?: number): void {
     return;
   }
 
+  if (c.phase === 'won' || c.phase === 'lost') {
+    beginOutro(c);
+    return;
+  }
   if (c.phase !== 'running' || dt <= 0) return;
   const next = tickCombat(c, dt * s.speed);
   useGameStore.setState({
@@ -601,12 +617,17 @@ export const useGameStore = create<GameStore>()((set, get) => {
       const def = getEnemy(enemyId);
       // 混沌乱入怪一律按精英结算（触发半血嘴炮 + 必掉混沌盲盒）
       const combat = createCombat(run.player, stats, enemyId, isElite || !!def?.chaos, run.floor, bossDebuffs);
-      let next: RunState = { ...run, phase: 'combat', currentEvent: null };
+      let next: RunState = {
+        ...run,
+        phase: combat.phase === 'midChoice' ? 'midChoice' : 'combat',
+        currentEvent: null,
+      };
       const tag = combat.isBoss ? '⚔ BOSS 战' : def?.chaos ? '🌀 次元裂缝・乱入精英' : combat.isElite ? '⚔ 精英战' : '⚔ 遭遇';
       next = pushLog(next, `${tag}「${combat.enemy.name}」${def ? `：${def.trait}` : ''}`, 'combat');
       get().unlockCodex('enemies', enemyId);
       lastFrameTime = 0;
       set({ run: next, combat, drawerTab: null, outro: null, manualPaused: false });
+      if (combat.phase === 'won' || combat.phase === 'lost') beginOutro(combat);
       ensureCombatLoop();
     },
 
@@ -642,7 +663,7 @@ export const useGameStore = create<GameStore>()((set, get) => {
         next = pushLog(next, `${dog.line} ${cur}`, 'meme');
       }
       const specials = getStats(next).specials;
-      const healPct = specials.includes('post_battle_heal') ? 0.15 : specials.includes('slime_bottle') ? 0.1 : 0;
+      const healPct = specials.includes('post_battle_heal') ? 0.15 : specials.includes('cp_hotpot') ? 0.12 : specials.includes('slime_bottle') ? 0.1 : 0;
       if (healPct > 0) {
         const amount = Math.round(getStats(next).maxHp * healPct);
         p = { ...next.player, hp: Math.min(getStats(next).maxHp, next.player.hp + amount) };

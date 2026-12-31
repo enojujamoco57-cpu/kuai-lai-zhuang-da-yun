@@ -298,10 +298,10 @@ export function rollRandomItem(
   return rollGrant(player, floor, worldId, { ...opts, forceRarity: rollRarity(floor, 1) });
 }
 
-/** 玩家是否享有黑市折扣（外包临时工牌 / 宗门 666 长老令） */
+/** 玩家是否享有黑市折扣（外包临时工牌 / 宗门 666 长老令 / 校园代签章） */
 export function hasShopDiscount(player: PlayerState): boolean {
   const specials = computeStats(player).specials;
-  return specials.includes('shop_discount') || specials.includes('key_xx_666');
+  return specials.includes('shop_discount') || specials.includes('key_xx_666') || specials.includes('cp_fake_sign');
 }
 
 export function shopPriceOf(base: number, player: PlayerState): number {

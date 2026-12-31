@@ -19,6 +19,12 @@ const DEBUFF_LABEL: Record<string, string> = {
   pdd: '被砍一刀',
   konbini_deal: '合伙开店',
   truck: '泥头车警告',
+  campus_gpa4: '满绩碾压',
+  campus_dropout: '反向招聘',
+  sanguo_dance: '洗脑奏乐',
+  sanguo_unify: '空城疑兵',
+  cthulhu_rule_master: '改写规则',
+  cthulhu_alg_god: '拔掉网线',
   retort: '被回怼破防',
 };
 

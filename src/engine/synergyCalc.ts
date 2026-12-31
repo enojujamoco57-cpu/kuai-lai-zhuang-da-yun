@@ -9,7 +9,7 @@ import { fmtAffix } from './itemGenerator';
 
 /** 统计玩家身上（3 装备槽 + 无限遗物）各羁绊标签的件数 */
 export function synergyCounts(player: PlayerState): Record<SynergyTag, number> {
-  const counts: Record<SynergyTag, number> = { moyu: 0, hongwen: 0, chouxiang: 0, dugou: 0, kaigua: 0 };
+  const counts: Record<SynergyTag, number> = { moyu: 0, hongwen: 0, chouxiang: 0, dugou: 0, kaigua: 0, guaitan: 0 };
   for (const inst of Object.values(player.equipment)) {
     const item = inst ? getItem(inst.baseId) : null;
     if (item) counts[item.synergy] += 1;
@@ -72,6 +72,16 @@ export function computeStats(player: PlayerState, extra: StatBonus = {}): Comput
     bonus.hp = (bonus.hp ?? 0) + 40;
     bonus.def = (bonus.def ?? 0) + 5;
   }
+  // v2.0 新位面与混沌包特效自带固定属性
+  if (specials.includes('cp_pe_dodge')) bonus.dodge = (bonus.dodge ?? 0) + 0.1;
+  if (specials.includes('cp_redbull')) bonus.spd = (bonus.spd ?? 0) + 3;
+  if (specials.includes('sg_cao_ambition')) bonus.atk = (bonus.atk ?? 0) + 10;
+  if (specials.includes('ct_blue_cloak')) bonus.dodge = (bonus.dodge ?? 0) + 0.06;
+  if (specials.includes('ct_eye_scan')) bonus.critDmg = (bonus.critDmg ?? 0) + 0.25;
+  if (specials.includes('ct_noise_shield')) bonus.energyGain = (bonus.energyGain ?? 0) + 0.15;
+  if (specials.includes('key_sg_unify')) bonus.dodge = (bonus.dodge ?? 0) + 0.08;
+  if (specials.includes('cx_merit_hammer')) bonus.critDmg = (bonus.critDmg ?? 0) + 0.35;
+  if (specials.includes('cx_luck_charm')) bonus.spd = (bonus.spd ?? 0) + 4;
 
   const counts = synergyCounts(player);
   const synergies = {} as Record<SynergyTag, SynergyTier>;
@@ -199,4 +209,50 @@ export const SPECIAL_EFFECT_DESC: Record<string, string> = {
   cx_manbo_tape: '每回合随机：速度 +10% 或 回血 5%',
   cx_base_formula: '装备品质不全相同时最终伤害 +22%',
   cx_xuebao_vape: '嘴炮选项免费强化（暴击 +15%、能量 +20）；开场沉默敌人 2 秒',
+  // ----- v2.0 三大新位面 & 规则献祭流 & 混沌包加料 -----
+  cp_lucky_guess: '攻击 20% 概率触发「全选 C 蒙对」：必暴击并追加 50% 伤害',
+  cp_math_thorns: '受击反伤 30% 防御 + 10 点伤害',
+  ult_thesis: '大招变为「查重率 0.0%・学术轰炸」（320% 伤害并降敌防 35%）',
+  cp_pe_dodge: '闪避 +10%，前 2 回合免疫减速',
+  guaitan_start_shield: '进入战斗获得 25 护盾与 +10 能量',
+  cp_degree_rage: '生命低于 60% 时攻击 +28%、暴击伤害 +25%',
+  cp_redbull: '速度 +3，暴击回复 5 HP',
+  cp_offer_shield: '每次释放大招获得 20% 最大生命护盾并回复 10% 血量',
+  key_cp_gpa4: '剧情钥匙：解锁「满绩保研神人」隐藏结局',
+  key_cp_dropout: '剧情钥匙：解锁「退学创业反向招老师」隐藏结局',
+  cp_fake_sign: '每层开始 +20 学分，商店购物 8 折',
+  cp_nap: '每次翻开空地回复 4 HP',
+  cp_hotpot: '战后回复 12% HP；进战献祭 5 HP 换 +10 攻击',
+  sg_cleave: '暴击追加敌人当前生命 8% 真实伤害（上限 45）',
+  ult_lu_bu: '大招变为「辕门射戟・奉先附体」（300% 伤害，献祭 8% 血量并眩晕 1.5 秒）',
+  sg_chain_thorns: '受击反弹 25% 伤害',
+  sg_cao_ambition: '攻击 +10；每次暴击获得 8 点护盾',
+  sg_arrow_rain: '开场射出 3 发 30% 攻击的借箭',
+  sg_warm_wine: '战斗前 3 次行动攻速 +45%、暴击 +20%',
+  sg_seal_summon: '每次行动后召唤草台兵补刀 45% 伤害，20% 概率爆 4 粮票',
+  key_sg_dance: '剧情钥匙：解锁「接着奏乐接着舞」隐藏结局；进战 +20 能量',
+  key_sg_unify: '剧情钥匙：解锁「空城计赛博兴复汉室」隐藏结局；闪避 +8%',
+  sg_straw_decoy: '每场战斗开局获得 22 护盾',
+  sg_curse_draft: '进战降敌暴击 10%；每次大招额外造成 35 点真实伤害',
+  ct_reveal_weak: '攻击 20% 概率附加「社死易伤」（受到伤害 +15%）',
+  ct_bell_echo: '受击 +14 能量，20% 概率把敌人行动条推退 25 点',
+  ult_algorithm: '大招变为「信息茧房・精准推送」（280% 伤害并附加 3 秒高额精神污染）',
+  ct_blue_cloak: '闪避 +6%；受击反伤 +15%',
+  ct_void_thorns: '开局获得 35 护盾；持有护盾时反伤翻倍',
+  ct_san_gamble: '每次行动 35% 回复 5% HP，15% 扣 3 HP 换 +15% 暴击',
+  ct_eye_scan: '暴伤 +25%；每第 3 次攻击必定暴击',
+  ct_madness: '生命低于 50% 时普攻附加 12% 吸血',
+  key_ct_rule: '剧情钥匙：解锁「撕碎守则・我就是新规则」隐藏结局',
+  key_ct_unplug: '剧情钥匙：解锁「拔掉网线・古神掉粉」隐藏结局',
+  ct_salt_lamp: '免疫精神污染持续伤害',
+  ct_mirror_thorns: '受击固定反弹 8 点真实伤害',
+  ct_noise_shield: '充能效率 +15%，进战获得 18 护盾',
+  cx_zoo_rules: '攻击叠加「违规标记」，满 3 层造成 140% 真伤并眩晕 0.8 秒',
+  cx_404_card: '受击 25% 触发「404 Not Found」：伤害降为 1 点并反伤 18',
+  cx_luck_charm: '速度 +4；开局献祭 10% 当前血换 30% 护盾；残血反伤翻倍',
+  cx_palworld: '血量 > 30% 时每回合打工补刀 50% 伤害并赚 2 货币',
+  cx_merit_hammer: '暴伤 +35%；暴击附加 3 秒精神污染并喊「功德 -1」',
+  cx_xue_pear: '进入新楼层回复 25% 最大生命并 +15 能量',
+  cx_reverse_pan: '敌人释放技能或回血时，铁锅反扣它 20 点真实伤害',
+  cx_caotai_horn: '进战降敌攻 10%；每次大招追加 4 条弹幕并回 8 HP',
 };

@@ -9,9 +9,12 @@
 //                               → evt_boss_pre 解锁隐藏真结局「反向收购大厂」
 // =============================================================================
 
-import type { GameEventDef } from '../engine/types';
+import type { GameEventDef, WorldId } from '../engine/types';
 import { XIUXIAN_EVENTS } from './eventsXiuxian';
 import { ISEKAI_EVENTS } from './eventsIsekai';
+import { CAMPUS_EVENTS } from './eventsCampus';
+import { SANGUO_EVENTS } from './eventsSanguo';
+import { CTHULHU_EVENTS } from './eventsCthulhu';
 import { CHAOS_EVENTS } from './chaosMemePack';
 
 const ALL: GameEventDef[] = [
@@ -1244,10 +1247,13 @@ const ALL: GameEventDef[] = [
 // ---------------------------------------------------------------------------
 // Boss 嘲讽 · 回怼：上局被本位面 Boss 干掉后，Boss 门前事件自动追加「回怼」选项
 // ---------------------------------------------------------------------------
-const RETORT_LINES: Record<'world_corp' | 'world_xiuxian' | 'world_isekai', string> = {
+const RETORT_LINES: Record<WorldId, string> = {
   world_corp: '回怼：「上次是我没吃饱，这次我带了健胃消食片！」',
   world_xiuxian: '回怼：「上次那道雷是偷袭！有种单挑别叫 KPI 帮忙！」',
   world_isekai: '回怼：「上次是我让着你！今天我充了 648！」',
+  world_campus: '回怼：「上次是我忘带计算器！今天平时分我全都要！」',
+  world_sanguo: '回怼：「上次那是孤让你的！有本事别用铁索和头风外挂！」',
+  world_cthulhu: '回怼：「上次我是不小心点开热搜！今天我把守则全撕了！」',
 };
 
 function withRetort(e: GameEventDef): GameEventDef {
@@ -1275,8 +1281,16 @@ function withRetort(e: GameEventDef): GameEventDef {
   };
 }
 
-/** 三大位面全部事件：大厂深渊（本文件）+ 抽象修仙界 + 日漫异世界 + 混沌抽象扩展包（受抽象浓度开关控制） */
-const WORLD_EVENTS: GameEventDef[] = [...ALL, ...XIUXIAN_EVENTS, ...ISEKAI_EVENTS, ...CHAOS_EVENTS].map(withRetort);
+/** 六大位面全部事件：大厂深渊 + 修仙界 + 异世界 + 早八校园 + 草台三国 + 规则怪谈 + 混沌扩展包 */
+const WORLD_EVENTS: GameEventDef[] = [
+  ...ALL,
+  ...XIUXIAN_EVENTS,
+  ...ISEKAI_EVENTS,
+  ...CAMPUS_EVENTS,
+  ...SANGUO_EVENTS,
+  ...CTHULHU_EVENTS,
+  ...CHAOS_EVENTS,
+].map(withRetort);
 
 export const EVENTS: Record<string, GameEventDef> = Object.fromEntries(WORLD_EVENTS.map((e) => [e.id, e]));
 export const ALL_EVENTS: GameEventDef[] = WORLD_EVENTS;

@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "build:douyin": "tsx scripts/buildDouyin.ts",
     "preview": "vite preview",
     "audit:items": "tsx scripts/auditItems.ts",
     "audit:sim": "tsx scripts/auditItems.ts 1000 --sim",

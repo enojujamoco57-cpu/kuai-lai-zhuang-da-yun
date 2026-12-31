@@ -10,6 +10,7 @@
 // =============================================================================
 
 import { EQUIPMENT_ITEMS, itemsOfWorld, RELIC_ITEMS } from '../src/data/items';
+import { WORLD_IDS } from '../src/data/worlds';
 import { generateItem, auditInstance, budgetRatio, RARITY_BUDGET } from '../src/engine/itemGenerator';
 import { computeStats } from '../src/engine/synergyCalc';
 import { applyMidChoice, castUlt, createCombat, tickCombat } from '../src/engine/combatEngine';
@@ -76,7 +77,7 @@ console.log(line);
 console.log('《快来撞大运》装备预算校验 · scripts/auditItems.ts');
 console.log(line);
 console.log(`装备基底总数：${EQUIPMENT_ITEMS.length}（遗物 ${RELIC_ITEMS.length} 件不走预算）`);
-for (const w of ['world_corp', 'world_xiuxian', 'world_isekai'] as WorldId[]) {
+for (const w of WORLD_IDS) {
   console.log(`  - ${w}: 装备 ${itemsOfWorld(w, 'equipment').length} / 遗物 ${itemsOfWorld(w, 'relic').length}`);
 }
 const chaosEq = itemsOfWorld('chaos', 'equipment');

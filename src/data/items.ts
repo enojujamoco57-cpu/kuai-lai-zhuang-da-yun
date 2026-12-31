@@ -9,6 +9,9 @@ import type { ItemDef, Rarity } from '../engine/types';
 import { RARITY_WEIGHTS_BY_FLOOR } from '../engine/config';
 import { XIUXIAN_ITEMS } from './itemsXiuxian';
 import { ISEKAI_ITEMS } from './itemsIsekai';
+import { CAMPUS_ITEMS } from './itemsCampus';
+import { SANGUO_ITEMS } from './itemsSanguo';
+import { CTHULHU_ITEMS } from './itemsCthulhu';
 import { CHAOS_ITEMS } from './chaosMemePack';
 
 const CORP: ItemDef[] = [
@@ -318,7 +321,15 @@ const CORP: ItemDef[] = [
 ];
 
 /** 全部基底：三位面独立掉落池 + 混沌抽象扩展包（world: 'chaos'，全位面可掉） */
-const LIST: ItemDef[] = [...CORP, ...XIUXIAN_ITEMS, ...ISEKAI_ITEMS, ...CHAOS_ITEMS];
+const LIST: ItemDef[] = [
+  ...CORP,
+  ...XIUXIAN_ITEMS,
+  ...ISEKAI_ITEMS,
+  ...CAMPUS_ITEMS,
+  ...SANGUO_ITEMS,
+  ...CTHULHU_ITEMS,
+  ...CHAOS_ITEMS,
+];
 
 export const ITEMS: Record<string, ItemDef> = Object.fromEntries(LIST.map((i) => [i.id, i]));
 

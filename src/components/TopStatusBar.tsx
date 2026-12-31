@@ -5,9 +5,9 @@ import { getStats, useGameStore } from '../store/useGameStore';
 import { getWorld } from '../data/worlds';
 import { isMuted, subscribeMuted, toggleMuted } from '../platform/audio';
 
-const SYN_EMOJI: Record<string, string> = { moyu: '🐟', hongwen: '🔥', chouxiang: '🗣️', dugou: '🎲', kaigua: '🤖' };
+const SYN_EMOJI: Record<string, string> = { moyu: '🐟', hongwen: '🔥', chouxiang: '🗣️', dugou: '🎲', kaigua: '🤖', guaitan: '🕯️' };
 
-/** 顶部极简状态栏：位面 / 楼层 / HP 条 / 货币 / 五大羁绊计数 / 音效开关 */
+/** 顶部极简状态栏：位面 / 楼层 / HP 条 / 货币 / 六大羁绊计数 / 音效开关 */
 export default function TopStatusBar() {
   const run = useGameStore((s) => s.run);
   const [muted, setMutedState] = useState(isMuted);
@@ -34,7 +34,7 @@ export default function TopStatusBar() {
                 <span
                   key={t}
                   title={t}
-                  className={`min-w-[16px] px-0.5 text-center text-[10px] font-bold leading-tight ${
+                  className={`min-w-[14px] px-[2px] text-center text-[9px] font-bold leading-tight ${
                     s.tier >= 2 ? 'bg-neon-purple text-[#0d0d14]' : s.tier >= 1 ? 'bg-neon-green text-[#0d0d14]' : 'bg-abyss-700 text-[#6b7590]'
                   }`}
                 >

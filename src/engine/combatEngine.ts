@@ -28,6 +28,11 @@ import {
   KAIGUA_COMBO_MULT,
   KAIGUA_STACK_BONUS,
   KAIGUA_STACK_EVERY,
+  GUAITAN_THORNS,
+  GUAITAN_LOW_HP_BONUS,
+  GUAITAN_SACRIFICE_PCT,
+  GUAITAN_SHIELD_PCT,
+  GUAITAN_BACKLASH_PCT,
   ULT_DEFAULT,
 } from './config';
 import { isChaosMode } from './chaosMode';
@@ -70,11 +75,17 @@ export function pickUlt(stats: ComputedStats, player: PlayerState): UltSpec {
       return { id: 'excalibur', name: 'Excalibur（拼夕夕高仿版）', multiplier: 3.8 };
     case 'ult_charge':
       return { id: 'ppt', name: '颗粒度对齐・降维打击', multiplier: 2.2 };
+    case 'ult_thesis':
+      return { id: 'thesis', name: '查重率 0.0%・学术轰炸', multiplier: 3.2 };
+    case 'ult_lu_bu':
+      return { id: 'lu_bu', name: '辕门射戟・奉先附体', multiplier: 3.0 };
+    case 'ult_algorithm':
+      return { id: 'algorithm', name: '信息茧房・精准推送', multiplier: 2.8 };
     default:
       break;
   }
   const s = stats.synergies;
-  const best = (['hongwen', 'dugou', 'moyu', 'kaigua', 'chouxiang'] as const).find((t) => s[t].tier >= 1);
+  const best = (['hongwen', 'dugou', 'moyu', 'kaigua', 'chouxiang', 'guaitan'] as const).find((t) => s[t].tier >= 1);
   switch (best) {
     case 'hongwen':
       return { id: 'hongwen', name: '掀桌红温', multiplier: 2.2 };
@@ -86,6 +97,8 @@ export function pickUlt(stats: ComputedStats, player: PlayerState): UltSpec {
       return { id: 'kaigua', name: '脚本外挂・自动连点', multiplier: 0.9, hits: 3 };
     case 'chouxiang':
       return { id: 'chouxiang', name: '已读乱回', multiplier: 1.9 };
+    case 'guaitan':
+      return { id: 'guaitan', name: '血祭条款・违者自负', multiplier: 2.5 };
     default:
       return { id: 'default', name: ULT_DEFAULT.name, multiplier: ULT_DEFAULT.multiplier };
   }
@@ -169,6 +182,30 @@ export function createCombat(
   }
   if (bossDebuffs.includes('konbini_deal')) eAtk = Math.round(eAtk * 0.5);
   if (bossDebuffs.includes('truck')) eHp = Math.max(1, Math.round(eHp * 0.5));
+  if (bossDebuffs.includes('campus_gpa4')) {
+    eHp = Math.max(1, Math.round(eHp * 0.55));
+    eDef = Math.floor(eDef * 0.7);
+  }
+  if (bossDebuffs.includes('campus_dropout')) {
+    eAtk = Math.round(eAtk * 0.7);
+    eHp = Math.max(1, Math.round(eHp * 0.65));
+  }
+  if (bossDebuffs.includes('sanguo_dance')) {
+    eSpd = Math.round(eSpd * 0.65);
+    eHp = Math.max(1, Math.round(eHp * 0.65));
+  }
+  if (bossDebuffs.includes('sanguo_unify')) {
+    eHp = Math.max(1, Math.round(eHp * 0.5));
+    eAtk = Math.round(eAtk * 0.75);
+  }
+  if (bossDebuffs.includes('cthulhu_rule_master')) {
+    eDef = Math.floor(eDef * 0.4);
+    eHp = Math.max(1, Math.round(eHp * 0.6));
+  }
+  if (bossDebuffs.includes('cthulhu_alg_god')) {
+    eAtk = Math.round(eAtk * 0.6);
+    eHp = Math.max(1, Math.round(eHp * 0.5));
+  }
 
   const enemy = makeCombatant({
     id: enemyId,
@@ -240,6 +277,7 @@ export function createCombat(
       chouxiang: stats.synergies.chouxiang.tier,
       dugou: stats.synergies.dugou.tier,
       kaigua: stats.synergies.kaigua.tier,
+      guaitan: stats.synergies.guaitan.tier,
     },
     cheatDeathUsed: false,
     floor,
@@ -300,6 +338,78 @@ export function createCombat(
     enemy.stunTimer = Math.max(enemy.stunTimer, 2);
     pushFx(c, { type: 'status', target: 'enemy', text: '雪豹闭嘴！沉默 2 秒', color: '#4ade80', big: true });
     danmaku(c, 2, ['雪豹闭嘴', '雪豹闭嘴']);
+  }
+  // ----- v2.0 规则献祭流 & 三大新位面 & 混沌加料：开局钩子 -----
+  if (c.specials.includes('hedong')) p.counters.hedong = 1;
+  if (c.specials.includes('cp_degree_rage')) p.counters.cpDegreeRage = 1;
+  if (c.specials.includes('sg_warm_wine')) p.counters.warmWine = 1;
+
+  if (c.synergies.guaitan >= 2) {
+    const sac = Math.max(1, Math.round(p.hp * GUAITAN_SACRIFICE_PCT));
+    p.hp = Math.max(1, p.hp - sac);
+    const sh = Math.round(p.maxHp * GUAITAN_SHIELD_PCT);
+    p.shield += sh;
+    pushFx(c, { type: 'status', target: 'player', text: `规则献祭 3 件：献血 -${sac} 换 +${sh} 护盾`, color: '#fb7185', big: true });
+  }
+  if (c.specials.includes('guaitan_start_shield')) {
+    p.shield += 25;
+    c.energy = Math.min(ENERGY_MAX, c.energy + 10);
+    pushFx(c, { type: 'shield', target: 'player', text: '规则护盾 +25 能量 +10', color: '#fb7185' });
+  }
+  if (c.specials.includes('cp_hotpot') && p.hp > 1) {
+    const sac = Math.min(p.hp - 1, 5);
+    p.hp -= sac;
+    p.atk += 10;
+    pushFx(c, { type: 'status', target: 'player', text: `宿舍煮火锅：献祭 ${sac} HP，ATK +10`, color: '#ff9f1c' });
+  }
+  if (c.specials.includes('sg_straw_decoy')) {
+    p.shield += 22;
+    pushFx(c, { type: 'shield', target: 'player', text: '草人借箭：护盾 +22', color: '#22d3ee' });
+  }
+  if (c.specials.includes('key_sg_dance')) c.energy = Math.min(ENERGY_MAX, c.energy + 20);
+  if (c.specials.includes('sg_curse_draft')) {
+    enemy.crit = Math.max(0, enemy.crit - 0.1);
+    pushFx(c, { type: 'status', target: 'enemy', text: '檄文念头通达：敌方暴击 -10%', color: '#a78bfa' });
+  }
+  if (c.specials.includes('ct_void_thorns')) {
+    p.shield += 35;
+    pushFx(c, { type: 'shield', target: 'player', text: '规则护盾 +35（带盾反伤翻倍）', color: '#fb7185' });
+  }
+  if (c.specials.includes('ct_noise_shield')) {
+    p.shield += 18;
+    pushFx(c, { type: 'shield', target: 'player', text: '白噪音护盾 +18', color: '#22d3ee' });
+  }
+  if (c.specials.includes('cx_luck_charm')) {
+    const sac = p.hp > 1 ? Math.max(1, Math.round(p.hp * 0.1)) : 0;
+    if (sac > 0) p.hp = Math.max(1, p.hp - sac);
+    const sh = Math.round(p.maxHp * 0.3);
+    p.shield += sh;
+    pushFx(c, { type: 'shield', target: 'player', text: `改运符：献祭 ${sac} HP 换 +${sh} 护盾`, color: '#fb7185' });
+  }
+  if (c.specials.includes('cx_caotai_horn')) {
+    enemy.atkMul *= 0.9;
+    pushFx(c, { type: 'status', target: 'enemy', text: '草台号角：敌攻 -10%', color: '#a78bfa' });
+  }
+  // v2.0 新跟班开局效果
+  if (c.companion?.id === 'campus_scholar') {
+    p.shield += 15;
+    c.energy = Math.min(ENERGY_MAX, c.energy + 20);
+    pushFx(c, { type: 'companion', target: 'player', text: '重点我都划好了！盾 +15 能量 +20', color: '#22d3ee' });
+  }
+  if (c.companion?.id === 'sg_redhare') {
+    p.spdMul *= 1.12;
+    pushFx(c, { type: 'companion', target: 'player', text: '二手赤兔发车！攻速 +12%', color: '#ff9f1c' });
+  }
+  if (c.companion?.id === 'ct_eye') {
+    p.critBonus += 0.1;
+    pushFx(c, { type: 'companion', target: 'player', text: '弹幕锁定破绽！暴击 +10%', color: '#fb7185' });
+  }
+  // 草船借箭开场 3 连射
+  if (c.specials.includes('sg_arrow_rain')) {
+    for (let i = 0; i < 3 && enemy.hp > 0; i++) {
+      attemptHit(c, p, enemy, 0.3, '草船借箭', { color: '#4ade80' });
+    }
+    checkEnd(c);
   }
 
   // 混沌乱入精英怪开场演出
@@ -369,6 +479,7 @@ export function effectiveAtk(u: Combatant): number {
   let mul = u.atkMul * (1 + statusValue(u, 'debuff', 'atk_down'));
   if (u.isPlayer) mul *= missingHpBonus(u);
   if (u.isPlayer && u.counters.hedong && u.hp / u.maxHp < 0.5) mul *= 1.25;
+  if (u.isPlayer && u.counters.cpDegreeRage && u.hp / u.maxHp < 0.6) mul *= 1.28;
   return u.atk * mul;
 }
 
@@ -377,11 +488,14 @@ export function effectiveDef(u: Combatant): number {
 }
 
 export function effectiveSpd(u: Combatant): number {
-  return u.spd * u.spdMul * (1 + statusValue(u, 'debuff', 'spd_down'));
+  let mul = u.spdMul * (1 + statusValue(u, 'debuff', 'spd_down'));
+  if (u.isPlayer && u.counters.warmWine && u.actionCount < 3) mul *= 1.45;
+  return u.spd * mul;
 }
 
 export function effectiveCrit(u: Combatant): number {
-  return Math.max(0, Math.min(1, u.crit + u.critBonus + statusValue(u, 'buff', 'crit_up') + statusValue(u, 'debuff', 'crit_down')));
+  const wine = u.isPlayer && u.counters.warmWine && u.actionCount < 3 ? 0.2 : 0;
+  return Math.max(0, Math.min(1, u.crit + u.critBonus + wine + statusValue(u, 'buff', 'crit_up') + statusValue(u, 'debuff', 'crit_down')));
 }
 
 function addStatus(target: Combatant, s: StatusEffect): void {
@@ -398,6 +512,14 @@ function applyDebuff(n: CombatState, target: Combatant, s: StatusEffect, announc
   if (target.isPlayer && n.specials.includes('immune_first_debuff') && !target.debuffImmuneUsed) {
     target.debuffImmuneUsed = true;
     pushFx(n, { type: 'status', target: 'player', text: '听不见就是没需求！免疫', color: '#22d3ee' });
+    return;
+  }
+  if (target.isPlayer && n.specials.includes('cp_pe_dodge') && s.id === 'spd_down' && target.actionCount < 2) {
+    pushFx(n, { type: 'status', target: 'player', text: '体测及格：前 2 回合免疫减速！', color: '#4ade80' });
+    return;
+  }
+  if (target.isPlayer && n.specials.includes('ct_salt_lamp') && s.id === 'pollution') {
+    pushFx(n, { type: 'status', target: 'player', text: '海盐台灯：免疫精神污染！', color: '#ffe14d' });
     return;
   }
   // 「如何呢又能怎」护身符：免疫眩晕与精神污染
@@ -417,10 +539,17 @@ function applyDebuff(n: CombatState, target: Combatant, s: StatusEffect, announc
 
 function heal(n: CombatState, target: Combatant, amount: number, label?: string): void {
   if (amount <= 0 || target.hp <= 0) return;
+  let actualAmt = amount;
+  if (!target.isPlayer && n.synergies.guaitan >= 2) {
+    actualAmt = Math.max(1, Math.round(amount * 0.5));
+  }
   const before = target.hp;
-  target.hp = Math.min(target.maxHp, target.hp + amount);
+  target.hp = Math.min(target.maxHp, target.hp + actualAmt);
   const gained = target.hp - before;
   if (gained > 0) pushFx(n, { type: 'heal', target: target.isPlayer ? 'player' : 'enemy', text: `+${gained}${label ? ' ' + label : ''}`, color: '#4ade80' });
+  if (!target.isPlayer && gained > 0 && n.specials.includes('cx_reverse_pan') && target.hp > 0) {
+    trueDamage(n, target, 20, '反转铁锅', '#ff9f1c');
+  }
 }
 
 function gainEnergy(n: CombatState, amount: number): void {
@@ -530,9 +659,18 @@ function attemptHit(
       return { landed: false, dmg: 0, crit: false };
     }
   }
-  const isCrit = opts.forcedCrit || Math.random() < effectiveCrit(attacker);
+  let isCrit = opts.forcedCrit || Math.random() < effectiveCrit(attacker);
+  if (attacker.isPlayer && n.specials.includes('ct_eye_scan')) {
+    attacker.counters.eyeScan = (attacker.counters.eyeScan ?? 0) + 1;
+    if (attacker.counters.eyeScan % 3 === 0) isCrit = true;
+  }
   // 「以下犯上」战神指套：血量比例低于敌人（或打精英 / Boss）伤害 +35%
   let finalMult = mult;
+  if (attacker.isPlayer && n.specials.includes('cp_lucky_guess') && Math.random() < 0.2) {
+    isCrit = true;
+    finalMult *= 1.5;
+    pushFx(n, { type: 'status', target: 'player', text: '全选 C 蒙对！暴击 +50%', color: '#ffe14d' });
+  }
   if (attacker.isPlayer && n.specials.includes('cx_yixiafanshang') && (p.hp / p.maxHp < e.hp / e.maxHp || n.isElite || n.isBoss)) {
     finalMult *= 1.35;
   }
@@ -542,11 +680,18 @@ function attemptHit(
   const [vLo, vHi] = varianceRange(n, attacker);
   const variance = vLo + Math.random() * (vHi - vLo);
   const vulnerable = statusValue(defender, 'debuff', 'social_death') > 0 ? 1.15 : 1;
-  let dmg = Math.round(rawDamage * (isCrit ? attacker.critDmg : 1) * variance * vulnerable);
+  const lowHpCritDmg = attacker.isPlayer && attacker.counters.cpDegreeRage && attacker.hp / attacker.maxHp < 0.6 ? 0.25 : 0;
+  let dmg = Math.round(rawDamage * (isCrit ? attacker.critDmg + lowHpCritDmg : 1) * variance * vulnerable);
   // 「如何呢又能怎」护身符：受击 30% 概率减伤 25%
   if (defender.isPlayer && n.specials.includes('cx_how_about') && Math.random() < 0.3 && dmg > 0) {
     dmg = Math.max(1, Math.round(dmg * 0.75));
     pushFx(n, { type: 'status', target, text: '如何呢，又能怎（减伤 25%）', color: '#4ade80' });
+  }
+  // 404 错误提示牌：受击 25% 伤害降为 1 并反伤 18
+  if (defender.isPlayer && n.specials.includes('cx_404_card') && dmg > 1 && Math.random() < 0.25) {
+    dmg = 1;
+    pushFx(n, { type: 'status', target, text: '404 Not Found！仅扣 1 HP', color: '#22d3ee', big: true });
+    if (attacker.hp > 0) trueDamage(n, attacker, 18, '404 反弹', '#22d3ee');
   }
 
   // 背锅侠实习生：替你硬抗第一次致命 / 高额伤害
@@ -559,6 +704,8 @@ function attemptHit(
     return { landed: false, dmg: 0, crit: isCrit };
   }
 
+  const hadShield = defender.shield > 0;
+  const preShieldDmg = dmg;
   if (defender.shield > 0) {
     const absorbed = Math.min(defender.shield, dmg);
     defender.shield -= absorbed;
@@ -581,6 +728,23 @@ function attemptHit(
     if (isCrit && attacker.isPlayer) {
       if (n.specials.includes('heal_on_crit')) heal(n, attacker, 4);
       if (n.specials.includes('crit_heal_plus')) heal(n, attacker, 8);
+      if (n.specials.includes('cp_redbull')) heal(n, attacker, 5);
+      if (n.specials.includes('sg_cao_ambition')) {
+        attacker.shield += 8;
+        pushFx(n, { type: 'shield', target: 'player', text: '+8 护盾', color: '#22d3ee' });
+      }
+      if (n.specials.includes('sg_cleave') && defender.hp > 0) {
+        const extra = Math.min(45, Math.max(1, Math.round(defender.hp * 0.08)));
+        trueDamage(n, defender, extra, '无双斩杀', '#ff4d4f');
+      }
+      if (n.specials.includes('cx_merit_hammer') && defender.hp > 0) {
+        applyDebuff(n, defender, { id: 'pollution', name: '功德尽失', kind: 'dot', remaining: 3, value: Math.max(1, Math.round(effectiveAtk(attacker) * 0.15)), tick: 1 }, '功德 -1！');
+      }
+      if (n.companion?.id === 'ct_eye' && defender.hp > 0 && Math.random() < 0.35) {
+        defender.gauge = Math.max(0, defender.gauge - 15);
+        pushFx(n, { type: 'status', target: 'enemy', text: '弹幕锁定！推条 -15', color: '#fb7185' });
+        if (isChaosMode()) danmaku(n, 1, ['抓到破绽了', '弹幕护体']);
+      }
       if (n.synergies.dugou >= 1) {
         n.goldGained += 3;
         pushFx(n, { type: 'float', target, text: '+3 货币', color: '#ffe14d' });
@@ -594,6 +758,23 @@ function attemptHit(
     }
     if (!defender.isPlayer) {
       n.damageDealt += dmg;
+      if (attacker.isPlayer && n.specials.includes('ct_madness') && attacker.hp / attacker.maxHp < 0.5) {
+        heal(n, attacker, Math.max(1, Math.round(dmg * 0.12)), '狂气吸血');
+      }
+      if (attacker.isPlayer && n.specials.includes('ct_reveal_weak') && !defender.statuses.some((s) => s.id === 'social_death') && Math.random() < 0.2) {
+        applyDebuff(n, defender, { id: 'social_death', name: '规则破绽', kind: 'debuff', remaining: 4, value: 0.15 }, '看破规则漏洞！易伤 +15%');
+      }
+      if (attacker.isPlayer && n.specials.includes('cx_zoo_rules') && defender.hp > 0) {
+        const st = ((defender.counters.zoo ?? 0) + 1) % 3;
+        defender.counters.zoo = st;
+        if (st === 0) {
+          pushFx(n, { type: 'status', target, text: '违规 3 次！动物园制裁！', color: '#fb7185', big: true });
+          trueDamage(n, defender, effectiveAtk(attacker) * 1.4, '园长处决', '#fb7185');
+          if (defender.hp > 0) defender.stunTimer = Math.max(defender.stunTimer, 0.8);
+        } else {
+          pushFx(n, { type: 'float', target, text: `违规标记 ${st}/3`, color: '#fb7185' });
+        }
+      }
       // 114514 神秘昏睡红茶：伤害尾数含 114 / 51 / 14 → 爆 19 金币
       if (attacker.isPlayer && n.specials.includes('cx_114514_tea') && /(114|51|14)$/.test(String(dmg))) {
         n.goldGained += 19;
@@ -656,6 +837,31 @@ function attemptHit(
   }
   if (defender.isPlayer) {
     gainEnergy(n, n.energyPerHit);
+    // v2.0 规则献祭流 & 反伤装备统一结算（即便伤害被护盾吸收，只要有护盾或反伤触发一样反弹）
+    if (attacker === n.enemy && attacker.hp > 0 && preShieldDmg > 0) {
+      let thorns = 0;
+      if (n.synergies.guaitan >= 1) {
+        const missingRatio = 1 + GUAITAN_LOW_HP_BONUS * Math.floor((1 - Math.max(0, defender.hp) / defender.maxHp) * 10 + 1e-6);
+        thorns += preShieldDmg * GUAITAN_THORNS * missingRatio;
+      }
+      if (n.specials.includes('sg_chain_thorns')) thorns += preShieldDmg * 0.25;
+      if (n.specials.includes('ct_blue_cloak')) thorns += preShieldDmg * 0.15;
+      if (n.specials.includes('cp_math_thorns')) thorns += effectiveDef(defender) * 0.3 + 10;
+      if (n.specials.includes('ct_mirror_thorns')) thorns += 8;
+      if (thorns > 0) {
+        if (n.specials.includes('ct_void_thorns') && hadShield) thorns *= 2;
+        if (n.specials.includes('cx_luck_charm') && defender.hp / defender.maxHp < 0.4) thorns *= 2;
+        const tDmg = Math.max(1, Math.round(thorns));
+        trueDamage(n, attacker, tDmg, '反伤', '#fb7185');
+      }
+    }
+    if (n.specials.includes('ct_bell_echo')) {
+      gainEnergy(n, 14);
+      if (attacker.hp > 0 && Math.random() < 0.2) {
+        attacker.gauge = Math.max(0, attacker.gauge - 25);
+        pushFx(n, { type: 'status', target: 'enemy', text: '回响推条 -25', color: '#22d3ee' });
+      }
+    }
     if (defender.hp <= 0) {
       // 异界转生通行证：大运重卡撞飞敌人
       if (n.specials.includes('isekai_pass') && !n.cheatDeathUsed && n.enemy.hp > 0) {
@@ -760,6 +966,36 @@ function performUlt(n: CombatState, free: boolean): void {
   if (n.ultId === 'v50') {
     heal(n, p, Math.round(p.maxHp * 0.1), '吃鸡');
     pushFx(n, { type: 'float', target: 'enemy', text: '🍗 天降炸鸡！', color: '#ff9f1c', big: true });
+  }
+  if (n.ultId === 'thesis' && e.hp > 0) {
+    e.defMul *= 0.65;
+    pushFx(n, { type: 'status', target: 'enemy', text: '查重降防！DEF -35%', color: '#22d3ee', big: true });
+  }
+  if (n.ultId === 'lu_bu') {
+    const sac = Math.min(Math.max(0, p.hp - 1), Math.round(p.maxHp * 0.08));
+    if (sac > 0) p.hp -= sac;
+    if (e.hp > 0) {
+      e.stunTimer = Math.max(e.stunTimer, 1.5);
+      pushFx(n, { type: 'status', target: 'enemy', text: '奉先附体！眩晕 1.5 秒', color: '#ff9f1c', big: true });
+    }
+  }
+  if (n.ultId === 'algorithm' && e.hp > 0) {
+    applyDebuff(n, e, { id: 'pollution', name: '算法精神污染', kind: 'dot', remaining: 3, value: Math.max(2, Math.round(effectiveAtk(p) * 0.28)), tick: 1 }, '信息茧房！高额精神污染');
+  }
+  if (n.specials.includes('cp_offer_shield')) {
+    p.shield += Math.round(p.maxHp * 0.2);
+    heal(n, p, Math.round(p.maxHp * 0.1), '保底Offer');
+    pushFx(n, { type: 'shield', target: 'player', text: `Offer 护盾 +${Math.round(p.maxHp * 0.2)}`, color: '#22d3ee' });
+  }
+  if (n.specials.includes('sg_curse_draft') && e.hp > 0) {
+    trueDamage(n, e, 35, '檄文咒杀', '#a78bfa');
+  }
+  if (n.specials.includes('cx_caotai_horn')) {
+    danmaku(n, 4, ['草台班子开席！', '凑合过吧', '能跑就行', '散会！']);
+    heal(n, p, 8, '草台回血');
+  }
+  if (n.companion?.id === 'campus_scholar' && e.hp > 0) {
+    attemptHit(n, p, e, 0.5, '学霸批注', { color: '#22d3ee' });
   }
   // 抽象嘴炮 3 件套：宕机 + 双倍弹幕
   if (n.synergies.chouxiang >= 2 && e.hp > 0) {
@@ -885,6 +1121,30 @@ function followUps(n: CombatState): void {
     attemptHit(n, p, e, 0.45, '飞剑补刀', { color: '#4ade80' });
     companionSay(n, '老铁 666！');
   }
+  if (e.hp > 0 && n.specials.includes('sg_seal_summon')) {
+    attemptHit(n, p, e, 0.45, '草台兵补刀', { color: '#ffe14d' });
+    if (Math.random() < 0.2) {
+      n.goldGained += 4;
+      pushFx(n, { type: 'float', target: 'enemy', text: '+4 货币', color: '#ffe14d' });
+    }
+  }
+  if (e.hp > 0 && n.specials.includes('cx_palworld') && p.hp / p.maxHp > 0.3) {
+    attemptHit(n, p, e, 0.5, '帕鲁打工', { color: '#4ade80' });
+    n.goldGained += 2;
+    pushFx(n, { type: 'float', target: 'enemy', text: '+2 货币', color: '#ffe14d' });
+  }
+  if (e.hp > 0 && n.companion?.id === 'campus_cat' && p.actionCount % 2 === 0) {
+    attemptHit(n, p, e, 0.45, '橘猫抓挠', { color: '#ff9f1c' });
+    heal(n, p, 3, '呼噜回血');
+  }
+  if (e.hp > 0 && n.companion?.id === 'sg_redhare' && Math.random() < 0.3) {
+    attemptHit(n, p, e, 0.55, '赤兔尥蹶子', { color: '#ff4d4f' });
+    companionSay(n, '油耗虽然高，冲刺不含糊！');
+  }
+  if (e.hp > 0 && n.companion?.id === 'ct_tentacle') {
+    attemptHit(n, p, e, 0.4, '触手拍击', { color: '#a78bfa' });
+    if (Math.random() < 0.25) heal(n, p, 4, '触手汲取');
+  }
 }
 
 /** 每次玩家行动后结算的成长 / 跟班 / 赌狗效果 */
@@ -911,6 +1171,26 @@ function afterPlayerAction(n: CombatState): void {
   }
   // 欠债女神：每回合回血
   if (n.companion?.id === 'aqua') heal(n, p, Math.max(1, Math.round(p.maxHp * 0.02)));
+  // 草台诸葛军师：每 2 回合算卦辅助
+  if (n.companion?.id === 'sg_zhuge' && p.actionCount % 2 === 0 && e.hp > 0 && n.phase === 'running') {
+    if (Math.random() < 0.5) {
+      applyDebuff(n, e, { id: 'def_down', name: '草台八卦阵', kind: 'debuff', remaining: 5, value: -0.2 }, '诸葛军师：卦象显示敌防 -20%');
+    } else {
+      gainEnergy(n, 15);
+      pushFx(n, { type: 'companion', target: 'player', text: '略懂略懂～能量 +15', color: '#22d3ee' });
+    }
+  }
+  // 三大新位面：San 值赌徒每回合检定
+  if (n.specials.includes('ct_san_gamble') && n.phase === 'running') {
+    const roll = Math.random();
+    if (roll < 0.35) {
+      heal(n, p, Math.max(1, Math.round(p.maxHp * 0.05)), 'San值稳住');
+    } else if (roll < 0.5 && p.hp > 3) {
+      trueDamage(n, p, 3, 'San值狂掉', '#a78bfa');
+      p.critBonus += 0.15;
+      pushFx(n, { type: 'status', target: 'player', text: '狂喜！暴击 +15%', color: '#ff4d4f' });
+    }
+  }
   // ----- v1.3 混沌装备：每次行动后 -----
   // kskbl 直播间弹幕机：第 2 回合 zdjd（充能 +25），第 4 回合 wkzkbl（狂热）
   if (n.specials.includes('cx_kskbl_radio')) {
@@ -1100,6 +1380,16 @@ function enemyAct(n: CombatState): void {
   const debuff = behavior?.onHitDebuff;
   if (p.hp > 0 && debuff && Math.random() < debuff.chance) {
     applyEnemyDebuff(n, p, e, debuff);
+  }
+  // 反转铁锅：敌人触发周期技能时（heal3 已在 heal 内结算，此处针对其余非 heal3 技能动作）反扣 20 真伤
+  const skillFired =
+    ((behavior?.pattern === 'double3' || behavior?.pattern === 'triple3' || behavior?.pattern === 'bomb3' || behavior?.pattern === 'heavy3') && e.actionCount % 3 === 0);
+  if (skillFired && n.specials.includes('cx_reverse_pan') && e.hp > 0) {
+    trueDamage(n, e, 20, '反转铁锅', '#ff9f1c');
+  }
+  // 规则献祭 3 件套：敌人每次出手承受 18% 玩家攻击力的真实反噬
+  if (n.synergies.guaitan >= 2 && e.hp > 0) {
+    trueDamage(n, e, Math.max(1, Math.round(effectiveAtk(p) * GUAITAN_BACKLASH_PCT)), '规则反噬', '#fb7185');
   }
   checkEnd(n);
 }

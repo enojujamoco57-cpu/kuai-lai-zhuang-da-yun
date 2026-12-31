@@ -274,6 +274,12 @@ export function completedChains(run: RunState): string[] {
   line('xx_tuihun', 'xx_tuihun_ready', '💍 退婚流打脸线');
   line('ik_konbini_met', 'ik_konbini_ready', '🏪 魔王便利店合伙线');
   line('ik_truck_seen', 'ik_truck_ready', '🚚 大运重卡车驾照线');
+  line('cp_gpa_start', 'cp_gpa_ready', '🎓 满绩保研刷题线');
+  line('cp_startup_start', 'cp_startup_ready', '🚀 退学创业反向招师线');
+  line('sg_dance_start', 'sg_dance_ready', '🪩 接着奏乐接着舞线');
+  line('sg_empty_start', 'sg_empty_ready', '🪕 空城计兴复汉室线');
+  line('ct_rule_start', 'ct_rule_ready', '📜 撕碎守则成神线');
+  line('ct_unplug_start', 'ct_unplug_ready', '🔌 拔网线断流线');
   if (f.includes('memory_grave_done')) out.push('🪦 前世墓碑（已祭拜）');
   if (f.includes('boss_retorted')) out.push('💢 Boss 嘲讽 · 已回怼');
   return out;

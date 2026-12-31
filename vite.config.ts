@@ -14,11 +14,13 @@ export default defineConfig({
   build: {
     target: 'es2020',
     sourcemap: false,
-    // 二期内容量大（90 事件 / 58 物品 / 128 精灵）：第三方库单独分包，避免单 chunk 超过 500 kB 警告线
+    // v2.0 6 位面全量打包：第三方库 + 像素精灵各自独立分包，避免单 chunk 超过 500 kB 警告线
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'zustand', 'lucide-react'],
+        manualChunks(id) {
+          if (id.includes('node_modules')) return 'vendor';
+          if (id.includes('pixelSprites')) return 'sprites';
+          if (id.includes('/src/data/') || id.includes('\\src\\data\\')) return 'gamedata';
         },
       },
     },

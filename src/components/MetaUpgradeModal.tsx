@@ -147,7 +147,7 @@ export default function MetaUpgradeModal() {
               })}
             </div>
             <div className="mt-2 text-[11px] leading-snug text-[#8a90a8]">
-              位面：{meta.visitedWorlds.length}/3 已到访 · {meta.clearedWorlds.length}/3 已通关。图鉴进度：装备/遗物 {itemGot}/{ALL_ITEMS.length} · 怪物 {enemyGot}/{ALL_ENEMIES.length} · 奇遇{' '}
+              位面：{meta.visitedWorlds.length}/{WORLD_IDS.length} 已到访 · {meta.clearedWorlds.length}/{WORLD_IDS.length} 已通关。图鉴进度：装备/遗物 {itemGot}/{ALL_ITEMS.length} · 怪物 {enemyGot}/{ALL_ENEMIES.length} · 奇遇{' '}
               {eventGot}/{CODEX_EVENT_IDS.length} · 死因 {deathGot}/{ALL_DEATHS.length} · 结局 {endingGot}/{CODEX_ENDING_IDS.length} · 跟班 {companionGot}/{ALL_COMPANIONS.length}
             </div>
           </>
@@ -315,7 +315,7 @@ export default function MetaUpgradeModal() {
             )}
 
             {codexTab === 'endings' && (
-              <Section title="九大结局（每位面 1 常规 + 2 隐藏）" emoji="🎬" got={endingGot} total={CODEX_ENDING_IDS.length}>
+              <Section title="十八大结局（每位面 1 常规 + 2 隐藏）" emoji="🎬" got={endingGot} total={CODEX_ENDING_IDS.length}>
                 {WORLD_IDS.map((w) => {
                   const world = getWorld(w);
                   return (

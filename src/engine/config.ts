@@ -98,9 +98,16 @@ export const SYNERGY_INFO: Record<SynergyTag, SynergyInfo> = {
     tier2: '普攻 30% 概率触发「二次连击 / 召唤代打」（额外 60% 伤害）',
     tier3: '战斗每经过 2 回合，自身全属性 +6%（可叠加，持续到本场结束）',
   },
+  guaitan: {
+    name: '规则献祭',
+    emoji: '🕯️',
+    color: '#fb7185',
+    tier2: '受击反弹 22% 伤害给敌人；自身每损失 10% 血量，反伤加成 +10%',
+    tier3: '进战献祭 12% 当前生命换取 25% 最大生命护盾；敌人每次出手额外承受自身 18% 攻击力的真实反噬且回血效果减半',
+  },
 };
 
-export const SYNERGY_TAGS: SynergyTag[] = ['moyu', 'hongwen', 'chouxiang', 'dugou', 'kaigua'];
+export const SYNERGY_TAGS: SynergyTag[] = ['moyu', 'hongwen', 'chouxiang', 'dugou', 'kaigua', 'guaitan'];
 
 /** 玄学赌狗 2 件套：伤害浮动区间 */
 export const DUGOU_VARIANCE: readonly [number, number] = [0.6, 1.7];
@@ -112,5 +119,12 @@ export const KAIGUA_COMBO_MULT = 0.6;
 /** 开挂代打 3 件套：每 N 回合全属性成长 */
 export const KAIGUA_STACK_EVERY = 2;
 export const KAIGUA_STACK_BONUS = 0.06;
+
+/** 规则献祭 2 件套 & 3 件套参数 */
+export const GUAITAN_THORNS = 0.22;
+export const GUAITAN_LOW_HP_BONUS = 0.1;
+export const GUAITAN_SACRIFICE_PCT = 0.12;
+export const GUAITAN_SHIELD_PCT = 0.25;
+export const GUAITAN_BACKLASH_PCT = 0.18;
 
 export const LOG_MAX = 80;

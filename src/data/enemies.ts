@@ -1,8 +1,9 @@
 // =============================================================================
-// 三大位面怪物配置：每位面 6 怪 + 1 Boss（数值随楼层缩放）
+// 六大位面怪物配置：每位面 6 怪 + 1 Boss（数值随楼层缩放） + 混沌乱入精英
 // =============================================================================
 
 import type { EnemyDef, EnemyStats, WorldId } from '../engine/types';
+import { ENEMIES_V2 } from './enemiesV2';
 import { CHAOS_ENEMIES } from './chaosMemePack';
 
 const LIST: EnemyDef[] = [
@@ -552,6 +553,8 @@ const LIST: EnemyDef[] = [
     gold: [80, 120],
     codexLine: '他征服世界的动机至今成谜，最大嫌疑是想让全世界都别来敲门。',
   },
+  // v2.0 三大新位面：早八校园 / 草台三国 / 规则怪谈（21 只）
+  ...ENEMIES_V2,
   // v1.3 混沌抽象扩展包：次元裂缝乱入精英怪（world: 'chaos'，仅抽象浓度 = chaos 时 12% 乱入）
   ...CHAOS_ENEMIES,
 ];
@@ -573,9 +576,12 @@ export function getEnemy(id: string | null | undefined): EnemyDef | null {
  * 修仙界保持基准；异世界略加码；混沌乱入精英（world 'chaos'）三位面共用同一强度。
  */
 const WORLD_TUNING: Record<string, { hp: number; atk: number }> = {
-  world_corp: { hp: 1.17, atk: 1.15 },
+  world_corp: { hp: 1.19, atk: 1.17 },
   world_xiuxian: { hp: 1.0, atk: 0.98 },
   world_isekai: { hp: 1.1, atk: 1.1 },
+  world_campus: { hp: 1.08, atk: 1.06 },
+  world_sanguo: { hp: 1.11, atk: 1.09 },
+  world_cthulhu: { hp: 1.0, atk: 1.0 },
   chaos: { hp: 1.0, atk: 1.0 },
 };
 

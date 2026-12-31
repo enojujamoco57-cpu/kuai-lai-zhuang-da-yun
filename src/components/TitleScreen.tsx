@@ -1,12 +1,13 @@
 import { Sparkles, BookOpen, Lock, Check, Truck, Volume2, VolumeX } from 'lucide-react';
 import type { WorldId } from '../engine/types';
 import { useGameStore } from '../store/useGameStore';
-import { getWorld, WORLD_IDS } from '../data/worlds';
+import { ALL_ENDINGS, getWorld, WORLD_IDS } from '../data/worlds';
+import { ALL_ITEMS } from '../data/items';
 import { isMuted, subscribeMuted, toggleMuted } from '../platform/audio';
 import SpriteView from '../render/SpriteView';
 import { useEffect, useState } from 'react';
 
-/** 主界面：《快来撞大运》标题 + 三大位面自选 + 随机撞大运 + 天赋树 / 热梗图鉴 */
+/** 主界面：《快来撞大运》标题 + 六大位面自选 + 随机撞大运 + 天赋树 / 热梗图鉴 */
 export default function TitleScreen() {
   const startIntro = useGameStore((s) => s.startIntro);
   const openMeta = useGameStore((s) => s.openMeta);
@@ -40,68 +41,66 @@ export default function TitleScreen() {
           {muted ? <VolumeX size={15} className="text-[#6b7590]" /> : <Volume2 size={15} className="text-neon-cyan" />}
         </button>
         <div className="px-border bg-abyss-800 px-3 py-1 text-[11px] tracking-widest text-neon-cyan">
-          无限流 · 抽象像素 ROGUELIKE · 三大位面
+          无限流 · 抽象像素 ROGUELIKE · 六大位面
         </div>
         <div className="flex items-end justify-center gap-1">
           <div className="relative">
             <div className="absolute inset-0 animate-pulse rounded-full bg-neon-pink/20 blur-2xl" />
-            <SpriteView id="hero" size={80} className="relative animate-pop" />
+            <SpriteView id="hero" size={72} className="relative animate-pop" />
           </div>
-          <SpriteView id="truck" size={220} className="animate-slide-up" />
+          <SpriteView id="truck" size={200} className="animate-slide-up" />
         </div>
-        <h1 className="px-title mt-1 text-[36px] font-black leading-tight tracking-wide text-neon-yellow">快来撞大运</h1>
-        <div className="px-text text-[13px] text-neon-pink">「被大运重卡创飞，随机转生到三个抽象位面」</div>
+        <h1 className="px-title mt-0.5 text-[34px] font-black leading-tight tracking-wide text-neon-yellow">快来撞大运</h1>
+        <div className="px-text text-[12px] text-neon-pink">「被大运重卡创飞，随机转生到六个抽象位面」</div>
       </div>
 
-      {/* 位面卡片 */}
-      <div className="flex flex-col gap-2">
+      {/* 位面卡片：2 列 × 3 行紧凑网格 */}
+      <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2 px-1 text-[10px] font-bold text-[#8a90a8]">
           <span className="shrink-0">定向撞大运 · 到访过可自选</span>
           <span className="truncate text-neon-green">未到访位面权重 ×5</span>
         </div>
-        {WORLD_IDS.map((id) => {
-          const w = getWorld(id);
-          const unlocked = id === 'world_corp' || meta.visitedWorlds.includes(id);
-          const cleared = meta.clearedWorlds.includes(id);
-          return (
-            <button
-              key={id}
-              onClick={() => pickWorld(id)}
-              className={`px-btn px-corners flex items-center gap-3 bg-abyss-800 p-2 text-left ${unlocked ? 'hover:brightness-110' : 'opacity-70'}`}
-              style={{ boxShadow: unlocked ? `inset 4px 0 0 ${w.accent}, 0 3px 0 #0d0d14` : undefined }}
-            >
-              <SpriteView id={w.bossId} size={44} className={unlocked ? '' : 'grayscale'} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px] font-black" style={{ color: unlocked ? w.accent : '#8a90a8' }}>
-                  {unlocked ? w.name : '？？？ 位面（未解锁）'}
+        <div className="grid grid-cols-2 gap-1.5">
+          {WORLD_IDS.map((id) => {
+            const w = getWorld(id);
+            const unlocked = id === 'world_corp' || meta.visitedWorlds.includes(id);
+            const cleared = meta.clearedWorlds.includes(id);
+            return (
+              <button
+                key={id}
+                onClick={() => pickWorld(id)}
+                className={`px-btn px-corners flex items-center gap-2 bg-abyss-800 p-1.5 text-left ${unlocked ? 'hover:brightness-110' : 'opacity-70'}`}
+                style={{ boxShadow: unlocked ? `inset 3px 0 0 ${w.accent}, 0 3px 0 #0d0d14` : undefined }}
+              >
+                <SpriteView id={w.bossId} size={34} className={unlocked ? 'shrink-0' : 'shrink-0 grayscale'} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate text-[11px] font-black" style={{ color: unlocked ? w.accent : '#8a90a8' }}>
+                      {unlocked ? w.shortName : '？？？'}
+                    </span>
+                    <span
+                      className={`shrink-0 px-1 text-[9px] font-black ${
+                        cleared ? 'bg-neon-yellow text-[#0d0d14]' : unlocked ? 'bg-neon-green text-[#0d0d14]' : 'bg-abyss-700 text-[#8a90a8]'
+                      }`}
+                    >
+                      {cleared ? <Check size={9} /> : unlocked ? '可选' : <Lock size={9} />}
+                    </span>
+                  </div>
+                  <div className="truncate text-[9px] leading-snug text-[#8a90a8]">
+                    {unlocked ? `${w.currencyEmoji} ${w.currency}` : '随机撞入解锁'}
+                  </div>
                 </div>
-                <div className="truncate text-[10px] leading-snug text-[#8a90a8]">
-                  {unlocked ? `${w.tagline} · 货币：${w.currencyEmoji} ${w.currency}` : '随机撞大运到访一次后解锁自选'}
-                </div>
-              </div>
-              <span className={`flex shrink-0 items-center gap-1 px-1.5 py-0.5 text-[10px] font-black ${cleared ? 'bg-neon-yellow text-[#0d0d14]' : unlocked ? 'bg-neon-green text-[#0d0d14]' : 'bg-abyss-700 text-[#8a90a8]'}`}>
-                {cleared ? (
-                  <>
-                    <Check size={11} /> 已通关
-                  </>
-                ) : unlocked ? (
-                  '可自选'
-                ) : (
-                  <>
-                    <Lock size={11} /> 未解锁
-                  </>
-                )}
-              </span>
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 抽象浓度开关 */}
       <div className="flex items-center gap-2 px-1">
         <div className="min-w-0 flex-1">
           <div className="text-[11px] font-bold text-neon-pink">抽象浓度</div>
-          <div className="truncate text-[10px] leading-snug text-[#8a90a8]">{chaos ? '混沌装备・乱入精英・抽象奇遇全开' : '文明打工人，三大位面原味内容'}</div>
+          <div className="truncate text-[10px] leading-snug text-[#8a90a8]">{chaos ? '混沌装备・乱入精英・抽象奇遇全开' : '文明打工人，六大位面原味内容'}</div>
         </div>
         <div className="flex shrink-0 gap-1">
           <button
@@ -129,10 +128,10 @@ export default function TitleScreen() {
             通关 <b className="text-neon-green">{meta.wins}</b> / {meta.runs} 局
           </span>
           <span>
-            位面 <b className="text-neon-cyan">{meta.visitedWorlds.length}/3</b>
+            位面 <b className="text-neon-cyan">{meta.visitedWorlds.length}/{WORLD_IDS.length}</b>
           </span>
           <span>
-            结局 <b className="text-neon-pink">{meta.codex.endings.length}/9</b>
+            结局 <b className="text-neon-pink">{meta.codex.endings.length}/{ALL_ENDINGS.length}</b>
           </span>
         </div>
         <button
@@ -152,7 +151,7 @@ export default function TitleScreen() {
           </button>
         </div>
         <div className="pb-1 text-center text-[10px] leading-snug text-[#6b7590]">
-          v1.3 · 3 位面 · 5 大羁绊 · 78 件基底 · 混沌抽象扩展包 · {meta.lastRunMemory ? `上局：${getWorld(meta.lastRunMemory.worldId).shortName}「${meta.lastRunMemory.epitaph}」` : '随机模式自带起手盲盒福利'}
+          v2.0 · {WORLD_IDS.length} 位面 · 6 大羁绊 · {ALL_ITEMS.length} 件基底 · 混沌抽象扩展包 · {meta.lastRunMemory ? `上局：${getWorld(meta.lastRunMemory.worldId).shortName}「${meta.lastRunMemory.epitaph}」` : '随机模式自带起手盲盒福利'}
         </div>
       </div>
     </div>

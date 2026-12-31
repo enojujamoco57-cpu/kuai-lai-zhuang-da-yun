@@ -1,5 +1,5 @@
 // =============================================================================
-// 混沌抽象扩展包 · 文案包：去文明化飘字 / 抽象弹幕雨词库 / 12 条新抽象死因（纯 TS 数据）
+// 混沌抽象扩展包 · 文案包：去文明化飘字 / 抽象弹幕雨词库 / 20 条新抽象死因（纯 TS 数据）
 // -----------------------------------------------------------------------------
 // 合规：不涉及任何政治内容；真人相关梗去真名，只保留手势 / 动作 / 缩写 / 符号。
 // =============================================================================
@@ -11,9 +11,9 @@ export interface ChaosEpitaph {
 
 /** 去文明化飘字（抽象浓度 = chaos 时替换常规的「红温暴击 / MISS 摸鱼成功」等） */
 export const CHAOS_FLOAT: Record<'crit' | 'ult' | 'dodge', string[]> = {
-  crit: ['以下犯上!!', 'kskbl!!', '铁山靠！', '大意了没有闪！', '典！孝！急！', '好！很有精神！', '哼哼哼啊啊啊！', '包的！'],
-  ult: ['SIX-SEVEN!!', 'Look in my eyes!', '回！答！我！', '懂你意思！', '包的！', '曼波！', '好！很有精神！'],
-  dodge: ['如何呢，又能怎', '那咋了', '你干嘛~哎哟', '蒜鸟蒜鸟', '哈基米闪避', '雪豹闭嘴', '俺不中嘞'],
+  crit: ['以下犯上!!', 'kskbl!!', '铁山靠！', '大意了没有闪！', '典！孝！急！', '好！很有精神！', '哼哼哼啊啊啊！', '包的！', '功德 -1!', '反转了!'],
+  ult: ['SIX-SEVEN!!', 'Look in my eyes!', '回！答！我！', '懂你意思！', '包的！', '曼波！', '好！很有精神！', '404 Not Found!', '草台班子开席!'],
+  dodge: ['如何呢，又能怎', '那咋了', '你干嘛~哎哟', '蒜鸟蒜鸟', '哈基米闪避', '雪豹闭嘴', '俺不中嘞', '已读不回!'],
 };
 
 /** 战斗顶部横向飘过的抽象弹幕雨词库 */
@@ -41,6 +41,13 @@ export const CHAOS_DANMAKU: string[] = [
   '随橙想',
   '牛来！',
   '纯爱战神倒地',
+  '功德 -1',
+  '禁止反转',
+  '404 Not Found',
+  '草台班子',
+  '全选 C！',
+  '接着奏乐接着舞',
+  '退钱！！',
 ];
 
 /** 弹幕雨配色（霓虹系） */
@@ -56,8 +63,7 @@ export function pickDanmaku(word?: string): string {
 }
 
 /**
- * 12 条新抽象死因，按致死来源 ID 索引（敌人 / 事件）；合入 engine/metaSystem 的 DEATH_TABLE。
- * 8 只乱入精英怪各占一条（鲨鱼走通用自动死因），另 4 条来自可致死的抽象奇遇。
+ * 20 条新抽象死因，按致死来源 ID 索引（敌人 / 事件）；合入 engine/metaSystem 的 DEATH_TABLE。
  */
 export const CHAOS_DEATHS: Record<string, ChaosEpitaph> = {
   chaos_enemy_kk: { title: '你这血量基础，死法就不基础', detail: '它一手指天一手指地，你被以下犯上，当场翻面。' },
@@ -72,7 +78,15 @@ export const CHAOS_DEATHS: Record<string, ChaosEpitaph> = {
   evt_chaos_qinshihuang: { title: '信了对方是秦始皇', detail: '你把钱打给了自称始皇帝的人，换回一张「兵马俑解冻进度 1%」的截图。' },
   chaos_enemy_croc: { title: '我力竭了，毁灭吧', detail: '鳄鱼轰炸机从头顶掠过，你抬头看了它最后一眼。' },
   chaos_enemy_jianbao: { title: '精神状态领先版本一百年（已升天）', detail: '他拿着放大镜看了你三秒：「不太开门啊老弟，现代工艺品。」' },
+  chaos_enemy_mambo: { title: '脑内单曲循环「曼波~」到宕机', detail: '旋律实在太洗脑了，你的 CPU 跟着节奏烧成了哈基米形状。' },
+  chaos_enemy_gorilla: { title: '在凌晨四点的三分线倒地', detail: '两升冰红茶泼了一身，这次是真的防不住了。' },
+  chaos_enemy_bluecat: { title: '被大喇叭震碎了天灵盖', detail: '「退钱！！」的声浪穿透了护盾，也穿透了你脆弱的耳膜。' },
+  chaos_enemy_palu: { title: '工头造反・过劳而死', detail: '三颗帕鲁球迎面砸来，临终前还听见工头喊：「以后禁止大小周！」' },
+  evt_chaos_zoo_trip: { title: '触犯了动物园游览守则第零条', detail: '所有兔子同时转头看着你笑的时候，其实就已经晚了。' },
+  evt_chaos_404_door: { title: '502 Bad Gateway', detail: '一脚踹进了未部署的后台机房，整个人被渲染成了 404 乱码。' },
+  evt_chaos_mamba_court: { title: '被自己投偏的篮球反弹带走', detail: '篮球撞在篮筐上以三倍速回来，完美命中你的高挺鼻梁。' },
+  evt_chaos_pan_kitchen: { title: '被第四重反转辣出了灵魂', detail: '屏幕写着「毒锅→补锅→毒锅」，最后一个是朝天椒锅。' },
 };
 
-/** 12 条新死因的来源 ID（图鉴 / 测试用） */
+/** 20 条新死因的来源 ID（图鉴 / 测试用） */
 export const CHAOS_DEATH_IDS: string[] = Object.keys(CHAOS_DEATHS);
