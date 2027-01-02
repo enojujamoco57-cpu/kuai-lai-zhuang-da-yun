@@ -5,6 +5,7 @@
 // =============================================================================
 
 import type { EnemyDef } from '../../engine/types';
+import { CHAOS_V3_ENEMIES } from './chaosV3';
 
 export const CHAOS_ENEMIES: EnemyDef[] = [
   // ==================== 1. 以下犯上挑战者 ====================
@@ -570,5 +571,7 @@ export const CHAOS_ENEMIES: EnemyDef[] = [
     gold: [15, 24],
     codexLine: '把工牌挂久了，连帕鲁都会开始给你画大饼。',
   },
+  // ----- v3.0 混沌加料（+4 只，共 16 只） -----
+  ...CHAOS_V3_ENEMIES,
 ];
 

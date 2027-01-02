@@ -1,8 +1,10 @@
 // =============================================================================
-// 混沌抽象扩展包 · 文案包：去文明化飘字 / 抽象弹幕雨词库 / 20 条新抽象死因（纯 TS 数据）
+// 混沌抽象扩展包 · 文案包：去文明化飘字 / 抽象弹幕雨词库 / 28 条新抽象死因（纯 TS 数据）
 // -----------------------------------------------------------------------------
 // 合规：不涉及任何政治内容；真人相关梗去真名，只保留手势 / 动作 / 缩写 / 符号。
 // =============================================================================
+
+import { CHAOS_V3_DANMAKU, CHAOS_V3_DEATHS, CHAOS_V3_FLOAT } from './chaosV3';
 
 export interface ChaosEpitaph {
   title: string;
@@ -11,9 +13,42 @@ export interface ChaosEpitaph {
 
 /** 去文明化飘字（抽象浓度 = chaos 时替换常规的「红温暴击 / MISS 摸鱼成功」等） */
 export const CHAOS_FLOAT: Record<'crit' | 'ult' | 'dodge', string[]> = {
-  crit: ['以下犯上!!', 'kskbl!!', '铁山靠！', '大意了没有闪！', '典！孝！急！', '好！很有精神！', '哼哼哼啊啊啊！', '包的！', '功德 -1!', '反转了!'],
-  ult: ['SIX-SEVEN!!', 'Look in my eyes!', '回！答！我！', '懂你意思！', '包的！', '曼波！', '好！很有精神！', '404 Not Found!', '草台班子开席!'],
-  dodge: ['如何呢，又能怎', '那咋了', '你干嘛~哎哟', '蒜鸟蒜鸟', '哈基米闪避', '雪豹闭嘴', '俺不中嘞', '已读不回!'],
+  crit: [
+    '以下犯上!!',
+    'kskbl!!',
+    '铁山靠！',
+    '大意了没有闪！',
+    '典！孝！急！',
+    '好！很有精神！',
+    '哼哼哼啊啊啊！',
+    '包的！',
+    '功德 -1!',
+    '反转了!',
+    ...CHAOS_V3_FLOAT.crit,
+  ],
+  ult: [
+    'SIX-SEVEN!!',
+    'Look in my eyes!',
+    '回！答！我！',
+    '懂你意思！',
+    '包的！',
+    '曼波！',
+    '好！很有精神！',
+    '404 Not Found!',
+    '草台班子开席!',
+    ...CHAOS_V3_FLOAT.ult,
+  ],
+  dodge: [
+    '如何呢，又能怎',
+    '那咋了',
+    '你干嘛~哎哟',
+    '蒜鸟蒜鸟',
+    '哈基米闪避',
+    '雪豹闭嘴',
+    '俺不中嘞',
+    '已读不回!',
+    ...CHAOS_V3_FLOAT.dodge,
+  ],
 };
 
 /** 战斗顶部横向飘过的抽象弹幕雨词库 */
@@ -48,6 +83,7 @@ export const CHAOS_DANMAKU: string[] = [
   '全选 C！',
   '接着奏乐接着舞',
   '退钱！！',
+  ...CHAOS_V3_DANMAKU,
 ];
 
 /** 弹幕雨配色（霓虹系） */
@@ -63,7 +99,7 @@ export function pickDanmaku(word?: string): string {
 }
 
 /**
- * 20 条新抽象死因，按致死来源 ID 索引（敌人 / 事件）；合入 engine/metaSystem 的 DEATH_TABLE。
+ * 28 条新抽象死因，按致死来源 ID 索引（敌人 / 事件）；合入 engine/metaSystem 的 DEATH_TABLE。
  */
 export const CHAOS_DEATHS: Record<string, ChaosEpitaph> = {
   chaos_enemy_kk: { title: '你这血量基础，死法就不基础', detail: '它一手指天一手指地，你被以下犯上，当场翻面。' },
@@ -86,7 +122,9 @@ export const CHAOS_DEATHS: Record<string, ChaosEpitaph> = {
   evt_chaos_404_door: { title: '502 Bad Gateway', detail: '一脚踹进了未部署的后台机房，整个人被渲染成了 404 乱码。' },
   evt_chaos_mamba_court: { title: '被自己投偏的篮球反弹带走', detail: '篮球撞在篮筐上以三倍速回来，完美命中你的高挺鼻梁。' },
   evt_chaos_pan_kitchen: { title: '被第四重反转辣出了灵魂', detail: '屏幕写着「毒锅→补锅→毒锅」，最后一个是朝天椒锅。' },
+  // ----- v3.0 混沌加料（+8 条，共 28 条） -----
+  ...CHAOS_V3_DEATHS,
 };
 
-/** 20 条新死因的来源 ID（图鉴 / 测试用） */
+/** 28 条新死因的来源 ID（图鉴 / 测试用） */
 export const CHAOS_DEATH_IDS: string[] = Object.keys(CHAOS_DEATHS);

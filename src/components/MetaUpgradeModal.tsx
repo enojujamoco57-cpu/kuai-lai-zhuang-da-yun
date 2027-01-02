@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { X, Sparkles, BookOpen, Lock } from 'lucide-react';
-import type { CodexState, EndingKind, WorldId } from '../engine/types';
+import { X, Sparkles, BookOpen, Trophy, Lock, Check } from 'lucide-react';
+import type { AchievementCategory, CodexState, EndingKind, WorldId } from '../engine/types';
 import { ALL_ITEMS } from '../data/items';
 import { ALL_ENEMIES } from '../data/enemies';
 import { ALL_EVENTS, CODEX_EVENT_IDS } from '../data/events';
 import { TALENTS } from '../data/talents';
+import { ACHIEVEMENTS } from '../data/achievements';
 import { ALL_DEATHS, CODEX_ENDING_IDS, talentLevel, talentUpgradeCost } from '../engine/metaSystem';
 import { endingInfo, getWorld, WORLD_IDS } from '../data/worlds';
 import { ALL_COMPANIONS } from '../data/companions';
@@ -25,6 +26,15 @@ const CODEX_TABS: { id: CodexTab; label: string }[] = [
   { id: 'deaths', label: '死因' },
   { id: 'endings', label: '结局' },
   { id: 'companions', label: '跟班' },
+];
+
+const ACH_CATS: { id: 'all' | AchievementCategory; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'milestone', label: '里程碑' },
+  { id: 'explore', label: '探索' },
+  { id: 'combat', label: '战斗' },
+  { id: 'challenge', label: '挑战' },
+  { id: 'collection', label: '收集' },
 ];
 
 function Section({ title, emoji, got, total, children }: { title: string; emoji: string; got: number; total: number; children: ReactNode }) {
@@ -58,7 +68,7 @@ function ChaosHeader({ title = '混沌抽象扩展包（次元裂缝乱入）' }
   );
 }
 
-/** 局外天赋加点与图鉴查看（浮层） */
+/** 局外天赋加点（10 项）、热梗图鉴（10 位面 / 30 结局）与成就系统（24 项）浮层 */
 export default function MetaUpgradeModal() {
   const tab = useGameStore((s) => s.metaTab);
   const setTab = useGameStore((s) => s.openMeta);
@@ -66,6 +76,7 @@ export default function MetaUpgradeModal() {
   const meta = useGameStore((s) => s.meta);
   const upgradeTalent = useGameStore((s) => s.upgradeTalent);
   const [codexTab, setCodexTab] = useState<CodexTab>('items');
+  const [achCat, setAchCat] = useState<'all' | AchievementCategory>('all');
   if (tab === null) return null;
 
   const codex = meta.codex;
@@ -77,24 +88,43 @@ export default function MetaUpgradeModal() {
   const companionGot = ALL_COMPANIONS.filter((c) => has(codex, 'companions', c.id)).length;
 
   const codexEvents = CODEX_EVENT_IDS.map((id) => ALL_EVENTS.find((x) => x.id === id)).filter((e): e is NonNullable<typeof e> => !!e);
+  const unlockedAchSet = new Set(meta.achievements ?? []);
+  const achGot = ACHIEVEMENTS.filter((a) => unlockedAchSet.has(a.id)).length;
+  const achPct = Math.round((achGot / Math.max(1, ACHIEVEMENTS.length)) * 100);
+  const filteredAchievements = achCat === 'all' ? ACHIEVEMENTS : ACHIEVEMENTS.filter((a) => a.category === achCat);
 
   return (
     <div className="absolute inset-0 z-[70] flex flex-col bg-abyss-950/97">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b-[3px] border-[#0d0d14] bg-abyss-800 px-2">
+      <div className="flex h-12 shrink-0 items-center gap-1.5 border-b-[3px] border-[#0d0d14] bg-abyss-800 px-2">
         <button
           onClick={() => setTab('talents')}
-          className={`px-btn flex h-9 flex-1 items-center justify-center gap-1.5 text-[13px] font-bold ${tab === 'talents' ? 'bg-neon-cyan text-[#0d0d14]' : 'bg-abyss-600 text-neon-cyan'}`}
+          className={`px-btn flex h-9 min-w-0 flex-1 items-center justify-center gap-1 px-1 text-[12px] font-bold ${
+            tab === 'talents' ? 'bg-neon-cyan text-[#0d0d14]' : 'bg-abyss-600 text-neon-cyan'
+          }`}
         >
-          <Sparkles size={16} /> 天赋树
+          <Sparkles size={14} className="shrink-0" />
+          <span className="truncate">天赋树</span>
         </button>
         <button
           onClick={() => setTab('codex')}
-          className={`px-btn flex h-9 flex-1 items-center justify-center gap-1.5 text-[13px] font-bold ${tab === 'codex' ? 'bg-neon-yellow text-[#0d0d14]' : 'bg-abyss-600 text-neon-yellow'}`}
+          className={`px-btn flex h-9 min-w-0 flex-1 items-center justify-center gap-1 px-1 text-[12px] font-bold ${
+            tab === 'codex' ? 'bg-neon-yellow text-[#0d0d14]' : 'bg-abyss-600 text-neon-yellow'
+          }`}
         >
-          <BookOpen size={16} /> 热梗图鉴
+          <BookOpen size={14} className="shrink-0" />
+          <span className="truncate">图鉴</span>
         </button>
-        <span className="px-border flex h-9 items-center bg-abyss-700 px-2 text-[12px] font-bold text-neon-yellow">⚡ {meta.memePoints}</span>
-        <button onClick={closeMeta} className="px-btn flex h-9 w-9 items-center justify-center bg-abyss-600 text-white" aria-label="关闭">
+        <button
+          onClick={() => setTab('achievements')}
+          className={`px-btn flex h-9 min-w-0 flex-1 items-center justify-center gap-1 px-1 text-[12px] font-bold ${
+            tab === 'achievements' ? 'bg-neon-pink text-[#0d0d14]' : 'bg-abyss-600 text-neon-pink'
+          }`}
+        >
+          <Trophy size={14} className="shrink-0" />
+          <span className="truncate">成就</span>
+        </button>
+        <span className="px-border flex h-9 shrink-0 items-center bg-abyss-700 px-1.5 text-[11px] font-bold text-neon-yellow">⚡ {meta.memePoints}</span>
+        <button onClick={closeMeta} className="px-btn flex h-9 w-9 shrink-0 items-center justify-center bg-abyss-600 text-white" aria-label="关闭">
           <X size={16} />
         </button>
       </div>
@@ -103,7 +133,7 @@ export default function MetaUpgradeModal() {
         {tab === 'talents' && (
           <>
             <div className="mb-2 text-[11px] leading-snug text-[#8a90a8]">
-              梗能量由每局结算发放（到达层数 ×15、击杀 ×4、奇遇 ×3、收集梗 ×2，击败 Boss +100，隐藏结局 +50）。天赋永久生效，下一局开局计入。
+              梗能量由每局结算、内卷倍率与成就奖励发放（共 {TALENTS.length} 项天赋，永久生效，下一局开局计入）。
             </div>
             <div className="flex flex-col gap-2">
               {TALENTS.map((t) => {
@@ -146,9 +176,16 @@ export default function MetaUpgradeModal() {
                 );
               })}
             </div>
-            <div className="mt-2 text-[11px] leading-snug text-[#8a90a8]">
-              位面：{meta.visitedWorlds.length}/{WORLD_IDS.length} 已到访 · {meta.clearedWorlds.length}/{WORLD_IDS.length} 已通关。图鉴进度：装备/遗物 {itemGot}/{ALL_ITEMS.length} · 怪物 {enemyGot}/{ALL_ENEMIES.length} · 奇遇{' '}
-              {eventGot}/{CODEX_EVENT_IDS.length} · 死因 {deathGot}/{ALL_DEATHS.length} · 结局 {endingGot}/{CODEX_ENDING_IDS.length} · 跟班 {companionGot}/{ALL_COMPANIONS.length}
+            <div className="mt-2.5 border-2 border-[#0d0d14] bg-abyss-800/80 p-2 text-[11px] leading-snug text-[#8a90a8]">
+              <div>
+                10 大位面：<b className="text-neon-cyan">{meta.visitedWorlds.length}/{WORLD_IDS.length}</b> 已到访 ·{' '}
+                <b className="text-neon-green">{meta.clearedWorlds.length}/{WORLD_IDS.length}</b> 已通关 · 三十大结局{' '}
+                <b className="text-neon-pink">{endingGot}/{CODEX_ENDING_IDS.length}</b> · 成就{' '}
+                <b className="text-neon-yellow">{achGot}/{ACHIEVEMENTS.length}</b>
+              </div>
+              <div className="mt-0.5">
+                图鉴进度：装备/遗物 {itemGot}/{ALL_ITEMS.length} · 怪物 {enemyGot}/{ALL_ENEMIES.length} · 奇遇 {eventGot}/{CODEX_EVENT_IDS.length} · 死因 {deathGot}/{ALL_DEATHS.length} · 跟班 {companionGot}/{ALL_COMPANIONS.length}
+              </div>
             </div>
           </>
         )}
@@ -315,7 +352,7 @@ export default function MetaUpgradeModal() {
             )}
 
             {codexTab === 'endings' && (
-              <Section title="十八大结局（每位面 1 常规 + 2 隐藏）" emoji="🎬" got={endingGot} total={CODEX_ENDING_IDS.length}>
+              <Section title="三十大结局（每位面 1 常规 + 2 隐藏）" emoji="🎬" got={endingGot} total={CODEX_ENDING_IDS.length}>
                 {WORLD_IDS.map((w) => {
                   const world = getWorld(w);
                   return (
@@ -368,6 +405,98 @@ export default function MetaUpgradeModal() {
             )}
             <div className="h-4" />
           </>
+        )}
+
+        {tab === 'achievements' && (
+          <div className="flex flex-col gap-2.5">
+            {/* 成就进度总览 + 10 大位面 & 三十大结局统计 */}
+            <div className="border-2 border-[#0d0d14] bg-abyss-800 p-2.5">
+              <div className="flex items-center justify-between text-[13px] font-black">
+                <span className="text-neon-pink">🏆 成就进度</span>
+                <span className="text-neon-yellow">
+                  {achGot}/{ACHIEVEMENTS.length}（{achPct}%）
+                </span>
+              </div>
+              <div className="mt-1.5 h-3 w-full border-2 border-[#0d0d14] bg-abyss-950">
+                <div className="h-full bg-gradient-to-r from-neon-pink to-neon-yellow transition-[width]" style={{ width: `${achPct}%` }} />
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-1.5 text-center text-[10px]">
+                <div className="border border-[#2a3555] bg-abyss-950 px-1 py-1">
+                  <div className="text-[#8a90a8]">10 大位面</div>
+                  <div className="font-black text-neon-cyan">
+                    {meta.visitedWorlds.length}/{WORLD_IDS.length} · 胜 {meta.clearedWorlds.length}
+                  </div>
+                </div>
+                <div className="border border-[#2a3555] bg-abyss-950 px-1 py-1">
+                  <div className="text-[#8a90a8]">三十大结局</div>
+                  <div className="font-black text-neon-pink">
+                    {endingGot}/{CODEX_ENDING_IDS.length}
+                  </div>
+                </div>
+                <div className="border border-[#2a3555] bg-abyss-950 px-1 py-1">
+                  <div className="text-[#8a90a8]">最高内卷</div>
+                  <div className="font-black text-neon-orange">Lv.{meta.maxHeatCleared ?? 0}</div>
+                </div>
+              </div>
+            </div>
+
+            {/* 分类筛选 */}
+            <div className="grid grid-cols-6 gap-1">
+              {ACH_CATS.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setAchCat(cat.id)}
+                  className={`px-btn h-8 text-[10px] font-bold ${
+                    achCat === cat.id ? 'bg-neon-pink text-[#0d0d14]' : 'bg-abyss-700 text-[#c8cde0]'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            {/* 成就列表 */}
+            <div className="flex flex-col gap-1.5">
+              {filteredAchievements.map((a) => {
+                const unlocked = unlockedAchSet.has(a.id);
+                return (
+                  <div
+                    key={a.id}
+                    className={`flex items-center gap-2 border-2 p-2 ${
+                      unlocked ? 'border-neon-yellow bg-abyss-800' : 'border-[#1c2440] bg-abyss-900/70 opacity-75'
+                    }`}
+                  >
+                    <div className={`shrink-0 border-2 bg-abyss-950 p-1 ${unlocked ? 'border-neon-yellow' : 'border-[#2a3555]'}`}>
+                      <SpriteView id={a.spriteId} size={24} className={unlocked ? '' : 'grayscale opacity-60'} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`truncate text-[12px] font-black ${unlocked ? 'text-neon-yellow' : 'text-[#c8cde0]'}`}>{a.title}</span>
+                        {unlocked ? (
+                          <span className="flex shrink-0 items-center gap-0.5 bg-neon-green px-1 text-[9px] font-black text-[#0d0d14]">
+                            <Check size={9} /> 已达成
+                          </span>
+                        ) : (
+                          <span className="flex shrink-0 items-center gap-0.5 bg-abyss-700 px-1 text-[9px] font-bold text-[#8a90a8]">
+                            <Lock size={9} /> 未解锁
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[10px] leading-snug text-[#b8c0d8]">{a.desc}</div>
+                    </div>
+                    <div
+                      className={`shrink-0 px-1.5 py-0.5 text-[10px] font-black ${
+                        unlocked ? 'bg-neon-yellow text-[#0d0d14]' : 'bg-abyss-800 text-neon-yellow'
+                      }`}
+                    >
+                      ⚡ +{a.rewardPoints}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
       </div>
     </div>

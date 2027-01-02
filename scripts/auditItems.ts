@@ -9,7 +9,7 @@
 //   4. 副词条数量 / 唯一性 / 池合法 / 多词条时单词条 ≤ 剩余额 60%
 // =============================================================================
 
-import { EQUIPMENT_ITEMS, itemsOfWorld, RELIC_ITEMS } from '../src/data/items';
+import { ALL_ITEMS, EQUIPMENT_ITEMS, itemsOfWorld, RELIC_ITEMS } from '../src/data/items';
 import { WORLD_IDS } from '../src/data/worlds';
 import { generateItem, auditInstance, budgetRatio, RARITY_BUDGET } from '../src/engine/itemGenerator';
 import { computeStats } from '../src/engine/synergyCalc';
@@ -76,16 +76,30 @@ const line = '='.repeat(64);
 console.log(line);
 console.log('《快来撞大运》装备预算校验 · scripts/auditItems.ts');
 console.log(line);
-console.log(`装备基底总数：${EQUIPMENT_ITEMS.length}（遗物 ${RELIC_ITEMS.length} 件不走预算）`);
+console.log(`全量物品基底总数：${ALL_ITEMS.length}（装备 ${EQUIPMENT_ITEMS.length} 件走预算 / 遗物 ${RELIC_ITEMS.length} 件不走预算）`);
+console.log(`已注册位面总数：${WORLD_IDS.length}（目标 10 位面 + 混沌扩展包）`);
+let worldTotalItems = 0;
 for (const w of WORLD_IDS) {
-  console.log(`  - ${w}: 装备 ${itemsOfWorld(w, 'equipment').length} / 遗物 ${itemsOfWorld(w, 'relic').length}`);
+  const eq = itemsOfWorld(w, 'equipment').length;
+  const rel = itemsOfWorld(w, 'relic').length;
+  const audited = rows.filter((r) => EQUIPMENT_ITEMS.find((e) => e.id === r.inst.baseId)?.world === w).length;
+  worldTotalItems += eq + rel;
+  console.log(`  - ${w.padEnd(16)}: 装备 ${String(eq).padStart(2)} / 遗物 ${String(rel).padStart(2)}（共 ${String(eq + rel).padStart(2)} 件）· 本轮审计实例 ${audited} 件`);
 }
 const chaosEq = itemsOfWorld('chaos', 'equipment');
 const chaosRel = itemsOfWorld('chaos', 'relic');
+const chaosTotal = chaosEq.length + chaosRel.length;
 const chaosRows = rows.filter((r) => r.inst.baseId.startsWith('chaos_')).length;
-console.log(`  - chaos（混沌抽象扩展包）: 装备 ${chaosEq.length} / 遗物 ${chaosRel.length} · 本轮已审计混沌装备实例 ${chaosRows} 件`);
-if (chaosEq.length === 0 || chaosRel.length === 0 || chaosRows === 0) {
-  console.log('🔴 混沌抽象扩展包未纳入审计：装备 / 遗物 / 实例数量异常');
+console.log(`  - ${'chaos'.padEnd(16)}: 装备 ${String(chaosEq.length).padStart(2)} / 遗物 ${String(chaosRel.length).padStart(2)}（共 ${String(chaosTotal).padStart(2)} 件）· 本轮审计实例 ${chaosRows} 件`);
+console.log(`合计各池物品：${worldTotalItems}（10 位面）+ ${chaosTotal}（混沌）= ${worldTotalItems + chaosTotal} / 总表 ${ALL_ITEMS.length}`);
+const poolErrors: string[] = [];
+if (WORLD_IDS.length !== 10) poolErrors.push(`位面数应为 10，实际 ${WORLD_IDS.length}`);
+if (ALL_ITEMS.length !== 220) poolErrors.push(`全量物品应为 220 件，实际 ${ALL_ITEMS.length}`);
+if (chaosTotal !== 36) poolErrors.push(`混沌包物品应为 36 件，实际 ${chaosTotal}`);
+if (chaosEq.length === 0 || chaosRel.length === 0 || chaosRows === 0) poolErrors.push('混沌包装备/遗物/实例数量异常');
+if (worldTotalItems + chaosTotal !== ALL_ITEMS.length) poolErrors.push('各池物品之和与 ALL_ITEMS 不一致');
+if (poolErrors.length > 0) {
+  console.log(`🔴 物品池完整性校验失败：${poolErrors.join('；')}`);
   process.exitCode = 1;
 }
 console.log(`生成数量：${TOTAL}（实际 ${rows.length}，生成失败 ${failedGen}）· 用时 ${Date.now() - started}ms`);
@@ -134,6 +148,7 @@ if (RUN_SIM) {
       const player: PlayerState = {
         x: 0, y: 0, hp: 100, gold: 0, energy: 0, equipment, relics: [], companion: 'cyber_dog',
         flags: [], kills: 0, tilesExplored: 0, eventsTriggered: 0, elitesKilled: 0, bossesKilled: 0, damageDealt: 0, collectedMemes: [],
+        origin: 'worker', consumables: [], shopRerollsLeft: 0, maxSingleHit: 0, goldSpent: 0, consumablesUsed: 0, tookBossDamage: false,
       };
       const stats = computeStats(player, { hp: 20, atk: 2, def: 2 });
       let c = createCombat({ ...player, hp: stats.maxHp }, stats, enemies[nextSeed() % enemies.length].id, false, 2, []);
@@ -156,7 +171,7 @@ if (RUN_SIM) {
 }
 
 console.log(line);
-const pass = over === 0 && under === 0 && failedGen === 0 && otherIssues.length === 0;
+const pass = over === 0 && under === 0 && failedGen === 0 && otherIssues.length === 0 && poolErrors.length === 0;
 console.log(pass ? '🎉 校验通过：预算超标 0 · 预算不足 0 · 结构问题 0' : '❌ 校验未通过，请检查上方统计');
 console.log(line);
 process.exit(pass ? 0 : 1);

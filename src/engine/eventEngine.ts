@@ -4,13 +4,15 @@
 // =============================================================================
 
 import type { CheckStat, EventChoice, EventOutcome, GameEventDef, EventPool, RunState, WorldId } from './types';
+import { getHeatLevel } from './config';
 import { ALL_EVENTS } from '../data/events';
 import { isChaosMode } from './chaosMode';
 import { getStats, hasFlag, setFlag, currencyName } from './runActions';
 import { getItem } from '../data/items';
 import { getCompanion } from '../data/companions';
+import { rollRandomConsumable } from '../data/consumables';
 import { grantOfBase, rollRandomItem } from './loot';
-import { addEnergy, addGold, acquireItem, damagePlayer, healPlayer, pushLog, upgradeSlot } from './runActions';
+import { acquireConsumable, addEnergy, addGold, acquireItem, damagePlayer, healPlayer, pushLog, upgradeSlot } from './runActions';
 
 /** 剧情占位：发放上局记忆中的标志性装备 */
 export const MEMORY_SIGNATURE = '@memory_signature';
@@ -145,7 +147,12 @@ export interface EventResolution {
   grantedBase?: string;
 }
 
-function applyOutcome(run: RunState, outcome: EventOutcome, sourceId: string): { run: RunState; recruited?: string; grantedBase?: string } {
+function applyOutcome(
+  run: RunState,
+  outcome: EventOutcome,
+  sourceId: string,
+  isTrap: boolean,
+): { run: RunState; recruited?: string; grantedBase?: string } {
   let next = pushLog(run, outcome.log, 'event');
   let recruited: string | undefined;
   let grantedBase: string | undefined;
@@ -158,7 +165,16 @@ function applyOutcome(run: RunState, outcome: EventOutcome, sourceId: string): {
     next = healPlayer(next, amount);
   }
   if (outcome.hpDelta && outcome.hpDelta > 0) next = healPlayer(next, outcome.hpDelta);
-  if (outcome.hpDelta && outcome.hpDelta < 0) next = damagePlayer(next, -outcome.hpDelta, sourceId);
+  if (outcome.hpDelta && outcome.hpDelta < 0) {
+    if (isTrap && next.player.origin === 'hacker' && Math.random() < 0.5) {
+      next = addGold(next, 15);
+      next = pushLog(next, `💻 赛博黑客成功黑入陷阱！免疫伤害并反薅 +15 ${currencyName(next)}！`, 'good');
+    } else {
+      const rawDmg = -outcome.hpDelta;
+      const dmg = isTrap ? Math.max(1, Math.round(rawDmg * getHeatLevel(next.heat).trapDmgMul)) : rawDmg;
+      next = damagePlayer(next, dmg, sourceId);
+    }
+  }
   // 致命伤害后不再发放奖励
   if (next.phase === 'dead') return { run: next };
 
@@ -169,6 +185,12 @@ function applyOutcome(run: RunState, outcome: EventOutcome, sourceId: string): {
       next = pushLog(next, `🐾 「${def.name}」加入了队伍！${def.desc}`, 'good');
       recruited = def.id;
     }
+  }
+  if (outcome.grantConsumableId) {
+    next = acquireConsumable(next, outcome.grantConsumableId).run;
+  }
+  if (outcome.grantRandomConsumable) {
+    next = acquireConsumable(next, rollRandomConsumable().id).run;
   }
   if (outcome.grantItemId === MEMORY_SIGNATURE) {
     const sig = run.memory?.signatureItem;
@@ -214,11 +236,14 @@ export function resolveChoice(run: RunState, evt: GameEventDef, choice: EventCho
     return { run, rolled: false, success: false };
   }
   let next = run;
-  if (choice.requiresGold) next = addGold(next, -choice.requiresGold);
+  if (choice.requiresGold) {
+    next = addGold(next, -choice.requiresGold);
+    next = { ...next, player: { ...next.player, goldSpent: (next.player.goldSpent ?? 0) + choice.requiresGold } };
+  }
   const chance = checkChance(choice, next);
   const success = chance === null ? true : Math.random() < chance;
   const outcome = success ? choice.onSuccess : choice.onFail ?? choice.onSuccess;
-  const applied = applyOutcome(next, outcome, evt.id);
+  const applied = applyOutcome(next, outcome, evt.id, (evt.pool ?? 'event') === 'trap');
   next = applied.run;
   // 可重复 / 可驻留（如 Boss 门）的事件不记入「已触发」，保证再次交互仍能抽到
   if (!evt.repeatable && !evt.keepTile && !next.triggeredEvents.includes(evt.id)) {

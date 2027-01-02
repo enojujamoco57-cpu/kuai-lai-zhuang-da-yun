@@ -6,48 +6,59 @@
 
 import type {
   CombatState,
+  DailyModifierId,
   EndingKind,
   EventPool,
   MapTile,
   MetaState,
+  OriginId,
   OutroState,
   RunState,
   WorldId,
 } from '../engine/types';
 import { TOTAL_FLOORS } from '../engine/types';
-import { BASE_PLAYER } from '../engine/config';
+import { BASE_PLAYER, CONSUMABLE_MAX, getHeatLevel } from '../engine/config';
 import { getStorage, STORAGE_KEYS } from '../platform/storage';
 import { canClickTile, cloneGrid, findStart, generateAllFloors, updateReachable } from '../engine/mapGenerator';
-import { applyMidChoice, castUlt as castUltEngine, createCombat, tickCombat } from '../engine/combatEngine';
+import { applyMidChoice, castUlt as castUltEngine, createCombat, tickCombat, useConsumableInCombat } from '../engine/combatEngine';
 import {
+  acquireConsumable,
   acquireItem,
   addEnergy,
   addGold,
+  applyRunStartPerks,
   battleGoldNotes,
   clearTile,
   companionOnExplore,
   createEmptyRun,
   currencyName,
+  discardConsumable as discardConsumableAction,
   dogPickup,
   enterFloor,
   getStats,
   grantName,
   healPlayer,
   openChest,
+  postBattleHealPct,
   pushLog,
   reachStairs,
+  rerollShopOffers,
   resolveEmptyTile,
   resolveEquipDecision,
   revealTile,
   setFlag,
   upgradeSlot,
+  useConsumableOutOfCombat,
   withGrid,
 } from '../engine/runActions';
 import { choiceAvailable, choiceHidden, contextOf, eventById, pickEvent, resolveChoice } from '../engine/eventEngine';
 import {
-  applyRunResult,
+  BOSS_DEBUFF_FLAGS,
+  DEBUFF_ENDINGS,
   calcMemePoints,
+  normalizeMeta,
   pickRandomWorld,
+  settleRunMeta,
   startingGold,
   startingRelic,
   talentStatBonus,
@@ -68,8 +79,10 @@ import { chaosIntrudes, setChaosMode } from '../engine/chaosMode';
 import { getItem } from '../data/items';
 import { enemyGold, getEnemy } from '../data/enemies';
 import { pickChaosEnemyId } from '../data/chaosMemePack';
-import { getWorld } from '../data/worlds';
+import { getWorld, WORLD_IDS } from '../data/worlds';
 import { flavorOf, pickLine } from '../data/flavor';
+import { getOrigin, isOriginUnlocked } from '../data/origins';
+import { getDailyChallenge, getDailyModifier, todayDateKey } from '../data/dailyModifiers';
 
 const ACTIVE_RUN_KEY = 'mvr_active_run_v1';
 const SIDEBAR_CLAIM_KEY = 'mvr_sidebar_claim_v1';
@@ -80,88 +93,40 @@ function todayKey(): string {
 }
 
 export type Screen = 'title' | 'intro' | 'run';
-export type MetaTab = 'talents' | 'codex' | null;
+export type MetaTab = 'talents' | 'codex' | 'achievements' | null;
 export type CodexTab = 'items' | 'endings' | 'companions' | 'deaths';
-export type DrawerTab = 'equipment' | 'relics' | 'synergy' | 'companion' | null;
+export type DrawerTab = 'equipment' | 'relics' | 'synergy' | 'companion' | 'consumables' | null;
 export type StartMode = 'random' | 'direct';
 
 export interface IntroState {
   worldId: WorldId;
   mode: StartMode;
+  isDaily?: boolean;
+  dailyDate?: string | null;
+  dailyMod?: DailyModifierId | null;
   startedAt: number;
 }
 
-const EMPTY_CODEX = { items: [], events: [], deaths: [], enemies: [], endings: [], companions: [] };
-
-const DEFAULT_META: MetaState = {
-  memePoints: 0,
-  talents: {},
-  codex: { ...EMPTY_CODEX },
-  runs: 0,
-  wins: 0,
-  bestFloor: 0,
-  totalKills: 0,
-  visitedWorlds: [],
-  clearedWorlds: [],
-  lastRunMemory: null,
-  chaosMode: true,
-  starterCompanionUnlocked: false,
-};
-
-const BOSS_DEBUFF_FLAGS: Record<string, string> = {
-  boss_power_cut: 'power_cut',
-  boss_takeover: 'takeover',
-  boss_moyu_utopia: 'moyu_utopia',
-  boss_xx_nuke: 'physics_nuke',
-  boss_xx_ecom: 'tuihun_ecom',
-  boss_xx_pdd: 'pdd',
-  boss_ik_deal: 'konbini_deal',
-  boss_ik_truck: 'truck',
-  boss_cp_gpa4: 'campus_gpa4',
-  boss_cp_dropout: 'campus_dropout',
-  boss_sg_dance: 'sanguo_dance',
-  boss_sg_unify: 'sanguo_unify',
-  boss_ct_rule: 'cthulhu_rule_master',
-  boss_ct_unplug: 'cthulhu_alg_god',
-  boss_retorted: 'retort',
-};
-
-const DEBUFF_ENDINGS: [string, EndingKind][] = [
-  ['takeover', 'corp_takeover'],
-  ['moyu_utopia', 'corp_moyu_utopia'],
-  ['physics_nuke', 'xiuxian_physics'],
-  ['tuihun_ecom', 'xiuxian_tuihun'],
-  ['konbini_deal', 'isekai_konbini'],
-  ['truck', 'isekai_truck'],
-  ['campus_gpa4', 'campus_gpa4'],
-  ['campus_dropout', 'campus_dropout'],
-  ['sanguo_dance', 'sanguo_dance'],
-  ['sanguo_unify', 'sanguo_unify'],
-  ['cthulhu_rule_master', 'cthulhu_rule_master'],
-  ['cthulhu_alg_god', 'cthulhu_alg_god'],
-];
-
 function loadMeta(): MetaState {
-  const saved = getStorage().get<Partial<MetaState>>(STORAGE_KEYS.meta);
-  if (!saved) return { ...DEFAULT_META, talents: {}, codex: { ...EMPTY_CODEX } };
-  const codex = saved.codex ?? ({} as MetaState['codex']);
-  const legacyWorlds: WorldId[] = (saved.runs ?? 0) > 0 ? ['world_corp'] : [];
+  return normalizeMeta(getStorage().get<Partial<MetaState>>(STORAGE_KEYS.meta));
+}
+
+function normalizeActiveRun(saved: RunState): RunState {
   return {
-    ...DEFAULT_META,
     ...saved,
-    talents: { ...(saved.talents ?? {}) },
-    visitedWorlds: saved.visitedWorlds ?? legacyWorlds,
-    clearedWorlds: saved.clearedWorlds ?? ((saved.wins ?? 0) > 0 ? ['world_corp'] : []),
-    lastRunMemory: saved.lastRunMemory ?? null,
-    chaosMode: saved.chaosMode ?? true,
-    starterCompanionUnlocked: saved.starterCompanionUnlocked ?? ((saved.wins ?? 0) > 0),
-    codex: {
-      items: codex.items ?? [],
-      events: codex.events ?? [],
-      deaths: codex.deaths ?? [],
-      enemies: codex.enemies ?? [],
-      endings: codex.endings ?? [],
-      companions: codex.companions ?? [],
+    heat: saved.heat ?? 0,
+    dailyDate: saved.dailyDate ?? null,
+    dailyMod: saved.dailyMod ?? null,
+    newAchievements: Array.isArray(saved.newAchievements) ? saved.newAchievements : [],
+    player: {
+      ...saved.player,
+      origin: saved.player.origin ?? 'worker',
+      consumables: Array.isArray(saved.player.consumables) ? saved.player.consumables : [],
+      shopRerollsLeft: saved.player.shopRerollsLeft ?? 0,
+      maxSingleHit: saved.player.maxSingleHit ?? 0,
+      goldSpent: saved.player.goldSpent ?? 0,
+      consumablesUsed: saved.player.consumablesUsed ?? 0,
+      tookBossDamage: saved.player.tookBossDamage ?? false,
     },
   };
 }
@@ -279,15 +244,19 @@ export class DouyinGameController {
     if ((next.phase === 'dead' || next.phase === 'victory') && !next.settled) {
       const prevMeta = this.meta;
       const settlement = calcMemePoints(next);
-      const nextMeta = applyRunResult(prevMeta, next, settlement);
+      const { meta: nextMeta, newAchievements } = settleRunMeta(prevMeta, next, settlement);
       const firstClear = next.phase === 'victory' && !prevMeta.starterCompanionUnlocked && nextMeta.starterCompanionUnlocked;
       this.meta = nextMeta;
       this.saveMeta();
-      this.run = { ...next, settled: true, settlement };
+      this.run = { ...next, settled: true, settlement, newAchievements: newAchievements.map((a) => a.id) };
       this.combat = null;
       this.outro = null;
       this.drawerTab = null;
       if (firstClear) this.showStarterCompanionStory = true;
+      if (newAchievements.length > 0) {
+        this.onVibrate?.('medium');
+        this.showToast(`🏆 解锁 ${newAchievements.length} 项新成就！`, 2800);
+      }
       this.saveActiveRun();
       return;
     }
@@ -334,13 +303,48 @@ export class DouyinGameController {
     this.manualPaused = false;
   }
 
+  selectOrigin(id: OriginId): boolean {
+    if (!isOriginUnlocked(id, this.meta)) {
+      this.showToast(`🔒 ${getOrigin(id).unlockHint}`);
+      return false;
+    }
+    this.meta = { ...this.meta, selectedOrigin: id };
+    this.saveMeta();
+    return true;
+  }
+
+  selectHeat(level: number): void {
+    const clamped = Math.max(0, Math.min(5, Math.floor(level)));
+    this.meta = { ...this.meta, selectedHeat: clamped };
+    this.saveMeta();
+  }
+
+  startDailyRun(): void {
+    const spec = getDailyChallenge(todayDateKey(), WORLD_IDS);
+    this.screen = 'intro';
+    this.intro = {
+      worldId: spec.worldId,
+      mode: 'direct',
+      isDaily: true,
+      dailyDate: spec.dateKey,
+      dailyMod: spec.modId,
+      startedAt: performance.now(),
+    };
+    this.run = null;
+    this.combat = null;
+    this.outro = null;
+    this.metaTab = null;
+    this.drawerTab = null;
+    this.showStarterCompanionStory = false;
+  }
+
   resumeSavedRun(): boolean {
     const saved = getStorage().get<RunState>(ACTIVE_RUN_KEY);
     if (!saved || saved.phase === 'dead' || saved.phase === 'victory') {
       this.hasSavedRun = false;
       return false;
     }
-    this.run = saved;
+    this.run = normalizeActiveRun(saved);
     this.combat = null;
     this.outro = null;
     this.drawerTab = null;
@@ -357,7 +361,7 @@ export class DouyinGameController {
     }
     const target: WorldId = direct && worldId ? worldId : pickRandomWorld(this.meta);
     this.screen = 'intro';
-    this.intro = { worldId: target, mode: direct ? 'direct' : 'random', startedAt: performance.now() };
+    this.intro = { worldId: target, mode: direct ? 'direct' : 'random', isDaily: false, dailyDate: null, dailyMod: null, startedAt: performance.now() };
     this.run = null;
     this.combat = null;
     this.outro = null;
@@ -368,12 +372,13 @@ export class DouyinGameController {
 
   finishIntro(): void {
     if (this.screen !== 'intro' || !this.intro) return;
-    const { worldId, mode } = this.intro;
+    const { worldId, mode, isDaily, dailyDate, dailyMod } = this.intro;
     this.intro = null;
-    this.newRun(worldId, mode);
+    const daily = isDaily && dailyDate && dailyMod ? { dateKey: dailyDate, modId: dailyMod } : null;
+    this.newRun(worldId, mode, daily);
   }
 
-  newRun(worldId: WorldId, mode: StartMode): void {
+  newRun(worldId: WorldId, mode: StartMode, daily: { dateKey: string; modId: DailyModifierId } | null = null): void {
     const world = getWorld(worldId);
     const cur = world.currency;
     const maps = generateAllFloors(world);
@@ -381,7 +386,14 @@ export class DouyinGameController {
     const bonus = talentStatBonus(this.meta.talents);
     const relic = startingRelic(this.meta.talents, worldId);
     const starterComp = this.meta.starterCompanionUnlocked ? 'cyber_dog' : null;
-    const empty = createEmptyRun(worldId);
+    const origin: OriginId = isOriginUnlocked(this.meta.selectedOrigin, this.meta) ? this.meta.selectedOrigin : 'worker';
+    const heat = daily ? 0 : Math.max(0, Math.min(5, this.meta.selectedHeat ?? 0));
+    const empty = createEmptyRun(worldId, {
+      origin,
+      heat,
+      dailyDate: daily?.dateKey ?? null,
+      dailyMod: daily?.modId ?? null,
+    });
 
     let run: RunState = {
       ...empty,
@@ -412,7 +424,7 @@ export class DouyinGameController {
     }
 
     let boxLine = '';
-    if (mode === 'random') {
+    if (mode === 'random' && !daily) {
       if (Math.random() < 0.5) {
         const amount = 20 + Math.floor(Math.random() * 11);
         run = addGold(run, amount);
@@ -433,9 +445,19 @@ export class DouyinGameController {
       }
     }
 
-    const maxHp = getStats(run).maxHp;
-    run = { ...run, player: { ...run.player, hp: maxHp } };
+    run = applyRunStartPerks(run, this.meta.talents);
     run = enterFloor(run, 1);
+
+    const originDef = getOrigin(origin);
+    run = pushLog(run, `🎭 出身「${originDef.name}」：${originDef.title}`, 'system');
+    if (heat > 0) {
+      const hd = getHeatLevel(heat);
+      run = pushLog(run, `🔥 内卷难度 Lv.${hd.level}「${hd.name}」`, 'danger');
+    }
+    if (daily) {
+      const dm = getDailyModifier(daily.modId);
+      run = pushLog(run, `📅 每日挑战（${daily.dateKey}）词缀「${dm?.emoji ?? ''} ${dm?.name ?? daily.modId}」`, 'synergy');
+    }
     if (boxLine) run = pushLog(run, boxLine, 'loot');
     if (starterComp) run = pushLog(run, '🐕 眼神清澈的赛博大黄摇着尾巴跟了上来：「汪！」', 'meme');
     if (relic) run = pushLog(run, `🌟 天选玩梗人：开局获赠「${getItem(relic)?.name}」`, 'loot');
@@ -490,7 +512,7 @@ export class DouyinGameController {
       case 'elite': {
         let enemyId = cur.payloadId ?? world.monsterIds[0];
         let isElite = cur.type === 'elite';
-        if (chaosIntrudes()) {
+        if (chaosIntrudes() || (run.dailyMod === 'daily_chaos_max' && Math.random() < 0.25)) {
           enemyId = pickChaosEnemyId();
           isElite = true;
           next = pushLog(next, '🌀 次元裂缝裂开！一只抽象乱入精英怪踩着弹幕走了出来……', 'danger');
@@ -549,7 +571,11 @@ export class DouyinGameController {
     if (!run) return;
     const stats = getStats(run);
     const enemy = getEnemy(enemyId);
-    const combat = createCombat(run.player, stats, enemyId, isElite || !!enemy?.chaos, run.floor, bossDebuffs);
+    const combat = createCombat(run.player, stats, enemyId, isElite || !!enemy?.chaos, run.floor, bossDebuffs, null, {
+      heat: run.heat,
+      dailyMod: run.dailyMod,
+      origin: run.player.origin,
+    });
     this.unlockCodex('enemies', enemyId);
     let next: RunState = {
       ...run,
@@ -632,8 +658,7 @@ export class DouyinGameController {
     const gold = Math.round((enemyGold(enemy ?? getEnemy(world.monsterIds[0])!, c.floor, c.isElite) + c.goldGained) * mul);
     const p = run.player;
     const maxHp = getStats(run).maxHp;
-    const specials = getStats(run).specials;
-    const healPct = specials.includes('post_battle_heal') ? 0.15 : specials.includes('cp_hotpot') ? 0.12 : specials.includes('slime_bottle') ? 0.1 : 0;
+    const healPct = postBattleHealPct(run);
     const extraHeal = healPct > 0 ? Math.round(maxHp * healPct) : 0;
     const healedHp = Math.min(maxHp, c.player.hp + extraHeal);
 
@@ -648,6 +673,8 @@ export class DouyinGameController {
         elitesKilled: p.elitesKilled + (c.isElite ? 1 : 0),
         bossesKilled: p.bossesKilled + (c.isBoss ? 1 : 0),
         damageDealt: p.damageDealt + c.damageDealt,
+        maxSingleHit: Math.max(p.maxSingleHit ?? 0, c.maxSingleHit ?? 0),
+        tookBossDamage: p.tookBossDamage || (c.isBoss && c.tookDamage),
       },
     };
     next = clearTile(next, p.x, p.y);
@@ -668,7 +695,7 @@ export class DouyinGameController {
       return;
     }
 
-    let offers = generateLootOffers(next.player, c.floor, next.worldId, c.isElite, false);
+    let offers = generateLootOffers(next.player, c.floor, next.worldId, c.isElite, false, { dailyMod: run.dailyMod });
     if (enemy?.chaos) {
       offers = withChaosBox(next.player, c.floor, offers);
       next = pushLog(next, '🎁 混沌盲盒掉落！次元裂缝的余韵凝成了一件抽象装备。', 'loot');
@@ -709,11 +736,71 @@ export class DouyinGameController {
       ...run,
       phase: 'dead',
       deathSource: c.enemyId,
-      player: { ...run.player, hp: 0, damageDealt: run.player.damageDealt + c.damageDealt },
+      player: {
+        ...run.player,
+        hp: 0,
+        damageDealt: run.player.damageDealt + c.damageDealt,
+        maxSingleHit: Math.max(run.player.maxSingleHit ?? 0, c.maxSingleHit ?? 0),
+        tookBossDamage: run.player.tookBossDamage || (c.isBoss && c.tookDamage),
+      },
     };
     next = pushLog(next, `💀 你倒在了「${c.enemy.name}」脚下……`, 'danger');
     this.combat = null;
     this.commit(next);
+  }
+
+  useConsumable(index: number): boolean {
+    const run = this.run;
+    if (!run || run.phase === 'dead' || run.phase === 'victory') return false;
+    const id = run.player.consumables[index];
+    if (!id) return false;
+
+    if (this.combat) {
+      if (this.outro || this.combat.phase !== 'running') return false;
+      const res = useConsumableInCombat(this.combat, id);
+      if (res.combat === this.combat) return false;
+      this.onVibrate?.('light');
+      const nextList = run.player.consumables.filter((_, i) => i !== index);
+      const nextBonus = {
+        ...run.bonus,
+        hp: (run.bonus.hp ?? 0) + (res.permHp ?? 0),
+        atk: (run.bonus.atk ?? 0) + (res.permAtk ?? 0),
+      };
+      this.combat = res.combat;
+      this.run = pushLog(
+        {
+          ...run,
+          bonus: nextBonus,
+          phase: res.combat.phase === 'midChoice' ? 'midChoice' : run.phase,
+          player: {
+            ...run.player,
+            hp: res.combat.player.hp,
+            energy: res.combat.energy,
+            consumables: nextList,
+            consumablesUsed: (run.player.consumablesUsed ?? 0) + 1,
+            maxSingleHit: Math.max(run.player.maxSingleHit ?? 0, res.combat.maxSingleHit ?? 0),
+          },
+        },
+        res.log,
+        'combat',
+      );
+      if (res.combat.phase === 'won' || res.combat.phase === 'lost') this.beginOutro(res.combat);
+      return true;
+    }
+
+    const res = useConsumableOutOfCombat(run, index);
+    if (!res.used) {
+      this.showToast(res.log);
+      return false;
+    }
+    this.onVibrate?.('light');
+    this.commit(res.run);
+    return true;
+  }
+
+  discardConsumable(index: number): void {
+    if (!this.run || this.combat || this.run.phase === 'dead' || this.run.phase === 'victory') return;
+    this.commit(discardConsumableAction(this.run, index));
   }
 
   castUlt(): void {
@@ -863,19 +950,32 @@ export class DouyinGameController {
     if (!run || run.phase !== 'shop') return;
     const offer = run.shopOffers.find((o) => o.id === offerId);
     if (!offer || offer.sold) return;
-    const price = shopPriceOf(offer.price, run.player);
+    if (offer.kind === 'consumable' && run.player.consumables.length >= CONSUMABLE_MAX) {
+      this.showToast(`🎒 道具栏已满（${CONSUMABLE_MAX}/${CONSUMABLE_MAX}），先用掉一个吧！`);
+      return;
+    }
+    const price = shopPriceOf(offer.price, run.player, { heat: run.heat, dailyMod: run.dailyMod });
     if (run.player.gold < price) {
       this.showToast(`${currencyName(run)}不足！`);
       return;
     }
     const cur = currencyName(run);
-    let next: RunState = { ...run, player: { ...run.player, gold: run.player.gold - price } };
+    let next: RunState = {
+      ...run,
+      player: {
+        ...run.player,
+        gold: run.player.gold - price,
+        goldSpent: (run.player.goldSpent ?? 0) + price,
+      },
+    };
     if (offer.kind === 'item' && offer.item) {
       next = acquireItem(next, { kind: 'equipment', instance: offer.item });
       this.unlockCodex('items', offer.item.baseId);
     } else if (offer.kind === 'item' && offer.relicId) {
       next = acquireItem(next, { kind: 'relic', relicId: offer.relicId });
       this.unlockCodex('items', offer.relicId);
+    } else if (offer.kind === 'consumable' && offer.consumableId) {
+      next = acquireConsumable(next, offer.consumableId).run;
     } else if (offer.kind === 'heal') {
       next = healPlayer(next, Math.round(getStats(next).maxHp * 0.35), `☕ ${getWorld(run.worldId).healNameBig}：回复 35% HP`);
     } else {
@@ -885,6 +985,19 @@ export class DouyinGameController {
     next = { ...next, shopOffers: next.shopOffers.map((o) => (o.id === offerId ? { ...o, sold: true } : o)) };
     next = pushLog(next, `🛒 花费 ${price} ${cur}购入「${offer.label || grantName(next.pendingItem)}」`, 'loot');
     this.commit(next);
+  }
+
+  rerollShop(): boolean {
+    const run = this.run;
+    if (!run || run.phase !== 'shop') return false;
+    const res = rerollShopOffers(run);
+    if (!res.ok) {
+      this.showToast(`${currencyName(run)}不足！`);
+      return false;
+    }
+    this.onVibrate?.('light');
+    this.commit(res.run);
+    return true;
   }
 
   leaveShop(): void {

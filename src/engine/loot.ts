@@ -3,11 +3,12 @@
 // 全部装备以 ItemInstance（实例）形式发放；基底取自所属位面的独立掉落池。
 // =============================================================================
 
-import type { EquipSlot, ItemGrant, LootOffer, PlayerState, Rarity, ShopOffer, WorldId } from './types';
-import { RARITY_PRICE } from './config';
+import type { DailyModifierId, EquipSlot, ItemGrant, LootOffer, PlayerState, Rarity, ShopOffer, WorldId } from './types';
+import { RARITY_PRICE, getHeatLevel } from './config';
 import { CHAOS_ITEM_INTRUSION, isChaosMode } from './chaosMode';
 import { RELIC_ITEMS, getItem, itemsOfWorld, rollRarity } from '../data/items';
 import { CHAOS_EQUIPMENT, CHAOS_RELICS } from '../data/chaosMemePack';
+import { rollRandomConsumable } from '../data/consumables';
 import { computeStats } from './synergyCalc';
 import { generateItem } from './itemGenerator';
 import { getWorld, healSpriteOf, drinkSpriteOf } from '../data/worlds';
@@ -230,6 +231,13 @@ export function blindBoxEquipment(worldId: WorldId): ItemGrant | null {
     bossesKilled: 0,
     damageDealt: 0,
     collectedMemes: [],
+    origin: 'worker',
+    consumables: [],
+    shopRerollsLeft: 0,
+    maxSingleHit: 0,
+    goldSpent: 0,
+    consumablesUsed: 0,
+    tookBossDamage: false,
   };
   return rollGrant(bare, 1, worldId, { kind: 'equipment', forceRarity: 'common' });
 }
@@ -252,11 +260,18 @@ function offerOf(grant: ItemGrant): LootOffer {
  * 战斗胜利后的战利品三选一：至少 2 件物品，剩余用回血填充。
  * 精英掉落品质偏移；Boss 必有一件金色。
  */
-export function generateLootOffers(player: PlayerState, floor: number, worldId: WorldId, isElite: boolean, isBoss: boolean): LootOffer[] {
+export function generateLootOffers(
+  player: PlayerState,
+  floor: number,
+  worldId: WorldId,
+  isElite: boolean,
+  isBoss: boolean,
+  opts: { dailyMod?: DailyModifierId | null } = {},
+): LootOffer[] {
   const exclude = ownedBaseIds(player);
   const offers: LootOffer[] = [];
   const used = new Set<string>(exclude);
-  const bonus = isElite ? 1 : 0;
+  const bonus = (isElite ? 1 : 0) + (opts.dailyMod === 'daily_double_chest' ? 1 : 0);
 
   if (isBoss) {
     const gold = rollGrant(player, floor, worldId, { forceRarity: 'legendary' });
@@ -298,17 +313,30 @@ export function rollRandomItem(
   return rollGrant(player, floor, worldId, { ...opts, forceRarity: rollRarity(floor, 1) });
 }
 
-/** 玩家是否享有黑市折扣（外包临时工牌 / 宗门 666 长老令 / 校园代签章） */
-export function hasShopDiscount(player: PlayerState): boolean {
+/** 黑市折扣系数（赛博贷 75 折 / 常规打折遗物 8 折） */
+export function shopDiscountFactor(player: PlayerState): number {
   const specials = computeStats(player).specials;
-  return specials.includes('shop_discount') || specials.includes('key_xx_666') || specials.includes('cp_fake_sign');
+  if (specials.includes('cy_loan_discount')) return 0.75;
+  if (specials.includes('shop_discount') || specials.includes('key_xx_666') || specials.includes('cp_fake_sign')) return 0.8;
+  return 1;
 }
 
-export function shopPriceOf(base: number, player: PlayerState): number {
-  return hasShopDiscount(player) ? Math.round(base * 0.8) : base;
+/** 玩家是否享有黑市折扣（外包临时工牌 / 宗门 666 长老令 / 校园代签章 / 赛博分期卡） */
+export function hasShopDiscount(player: PlayerState): boolean {
+  return shopDiscountFactor(player) < 1;
 }
 
-/** 黑市货架：装备 / 遗物 / 回血 / 能量饮料 */
+export function shopPriceOf(
+  base: number,
+  player: PlayerState,
+  opts: { heat?: number; dailyMod?: DailyModifierId | null } = {},
+): number {
+  const heatMul = getHeatLevel(opts.heat ?? 0).shopPriceMul;
+  const dailyMul = opts.dailyMod === 'daily_half_shop' ? 0.5 : 1;
+  return Math.max(1, Math.round(base * shopDiscountFactor(player) * heatMul * dailyMul));
+}
+
+/** 黑市货架：装备 / 遗物 / 随身梗道具 / 回血 / 能量饮料 */
 export function generateShopOffers(player: PlayerState, floor: number, worldId: WorldId): ShopOffer[] {
   const w = getWorld(worldId);
   const exclude = ownedBaseIds(player);
@@ -345,6 +373,19 @@ export function generateShopOffers(player: PlayerState, floor: number, worldId: 
       spriteId: relicBase.spriteId,
     });
   }
+  const cons = rollRandomConsumable();
+  offers.push({
+    id: 'shop_cons',
+    kind: 'consumable',
+    item: null,
+    relicId: null,
+    consumableId: cons.id,
+    price: Math.round(cons.price * floorMul),
+    sold: false,
+    label: cons.name,
+    desc: cons.desc,
+    spriteId: cons.spriteId,
+  });
   offers.push({
     id: 'shop_heal',
     kind: 'heal',

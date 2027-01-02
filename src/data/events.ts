@@ -15,6 +15,10 @@ import { ISEKAI_EVENTS } from './eventsIsekai';
 import { CAMPUS_EVENTS } from './eventsCampus';
 import { SANGUO_EVENTS } from './eventsSanguo';
 import { CTHULHU_EVENTS } from './eventsCthulhu';
+import { PALACE_EVENTS } from './eventsPalace';
+import { APOCALYPSE_EVENTS } from './eventsApocalypse';
+import { CYBER_EVENTS } from './eventsCyber';
+import { FAIRY_EVENTS } from './eventsFairy';
 import { CHAOS_EVENTS } from './chaosMemePack';
 
 const ALL: GameEventDef[] = [
@@ -1254,6 +1258,10 @@ const RETORT_LINES: Record<WorldId, string> = {
   world_campus: '回怼：「上次是我忘带计算器！今天平时分我全都要！」',
   world_sanguo: '回怼：「上次那是孤让你的！有本事别用铁索和头风外挂！」',
   world_cthulhu: '回怼：「上次我是不小心点开热搜！今天我把守则全撕了！」',
+  world_palace: '回怼：「上次是臣妾没带翠果！今日定要赏你一丈红！」',
+  world_apocalypse: '回怼：「上次是我盖革计数器没电！今天让你尝尝手搓核爆！」',
+  world_cyber: '回怼：「上次是义体分期卡顿！今天连你的高塔服务器一起黑了！」',
+  world_fairy: '回怼：「上次是我没看清童话合同！今天我要连魔镜一起砸烂！」',
 };
 
 function withRetort(e: GameEventDef): GameEventDef {
@@ -1281,7 +1289,7 @@ function withRetort(e: GameEventDef): GameEventDef {
   };
 }
 
-/** 六大位面全部事件：大厂深渊 + 修仙界 + 异世界 + 早八校园 + 草台三国 + 规则怪谈 + 混沌扩展包 */
+/** 十大位面全部事件：大厂 / 修仙 / 异世界 / 校园 / 三国 / 怪谈 / 冷宫 / 废土 / 赛博 / 童话 + 混沌扩展包 */
 const WORLD_EVENTS: GameEventDef[] = [
   ...ALL,
   ...XIUXIAN_EVENTS,
@@ -1289,6 +1297,10 @@ const WORLD_EVENTS: GameEventDef[] = [
   ...CAMPUS_EVENTS,
   ...SANGUO_EVENTS,
   ...CTHULHU_EVENTS,
+  ...PALACE_EVENTS,
+  ...APOCALYPSE_EVENTS,
+  ...CYBER_EVENTS,
+  ...FAIRY_EVENTS,
   ...CHAOS_EVENTS,
 ].map(withRetort);
 

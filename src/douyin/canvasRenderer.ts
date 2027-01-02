@@ -2,17 +2,22 @@
 // 抖音小游戏全量纯 Canvas 渲染器 + 触控命中引擎（零 React / DOM 依赖）
 // =============================================================================
 
-import type { CombatFx, CombatState, EquipSlot, ItemInstance, LogKind, MetaState, SynergyTag } from '../engine/types';
+import type { CombatFx, CombatState, EquipSlot, ItemInstance, LogKind, MetaState, OriginDef, SynergyTag } from '../engine/types';
 import { MAP_SIZE, TOTAL_FLOORS } from '../engine/types';
-import { RARITY_COLORS, SYNERGY_INFO, SYNERGY_TAGS } from '../engine/config';
+import { COMBO_SYNERGIES, CONSUMABLE_MAX, RARITY_COLORS, SYNERGY_INFO, SYNERGY_TAGS, getHeatLevel } from '../engine/config';
 import { GAUGE_MAX } from '../engine/combatEngine';
 import { choiceAvailable, choiceHidden } from '../engine/eventEngine';
 import { fmtAffix } from '../engine/itemGenerator';
-import { grantSellPrice, shopPriceOf } from '../engine/loot';
-import { ALL_DEATHS, generateEpitaph, talentLevel, talentUpgradeCost, worldUnlocked } from '../engine/metaSystem';
-import { getStats } from '../engine/runActions';
+import { grantSellPrice, hasShopDiscount, shopPriceOf } from '../engine/loot';
+import { ALL_DEATHS, TOTAL_TALENT_LEVELS, completedChains, generateEpitaph, talentLevel, talentUpgradeCost, worldUnlocked } from '../engine/metaSystem';
+import { getStats, shopRerollCost } from '../engine/runActions';
+import { activeCombos } from '../engine/synergyCalc';
+import { ACHIEVEMENTS, getAchievement, totalCodexCount } from '../data/achievements';
 import { ALL_COMPANIONS, getCompanion } from '../data/companions';
+import { getConsumable } from '../data/consumables';
+import { getDailyChallenge, getDailyModifier, todayDateKey } from '../data/dailyModifiers';
 import { ALL_ITEMS, getItem } from '../data/items';
+import { ORIGINS, getOrigin, isOriginUnlocked } from '../data/origins';
 import { TALENTS } from '../data/talents';
 import { ALL_ENDINGS, WORLD_IDS, endingInfo, getWorld } from '../data/worlds';
 import { drawSprite, drawSpriteCentered, getSpriteSize } from '../render/pixelSprites';
@@ -101,6 +106,8 @@ export class DouyinCanvasRenderer {
   private scrollZones: ScrollZone[] = [];
   private scrolls: Record<string, number> = {};
   private lastLogSeq = 0;
+  private worldPage = 0;
+  private showOriginModal = false;
 
   // 地图主角平滑移动
   private mapAnim = { curX: 0, curY: 0, fromX: 0, fromY: 0, toX: 0, toY: 0, t0: -1, floor: 1, world: '' };
@@ -147,6 +154,27 @@ export class DouyinCanvasRenderer {
 
   private addHit(x: number, y: number, w: number, h: number, onTap: (rx: number, ry: number) => void): void {
     this.hits.push({ x, y, w, h, onTap });
+  }
+
+  private addClippedHit(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    clipY: number,
+    clipH: number,
+    onTap: (rx: number, ry: number) => void,
+  ): void {
+    const top = Math.max(y, clipY);
+    const bot = Math.min(y + h, clipY + clipH);
+    if (bot - top < 4) return;
+    this.hits.push({
+      x,
+      y: top,
+      w,
+      h: bot - top,
+      onTap: (rx, ry) => onTap(rx, ry + (top - y)),
+    });
   }
 
   private addScrollZone(id: string, x: number, y: number, w: number, h: number, maxScroll: number): number {
@@ -199,6 +227,57 @@ export class DouyinCanvasRenderer {
       ctx.fillText(this.clipText(label, w - 10), x + w / 2, y + h / 2 + 1);
     }
     if (!opts.disabled) this.addHit(x, y, w, h, () => onTap());
+  }
+
+  private clippedBtn(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    clipY: number,
+    clipH: number,
+    label: string,
+    opts: { bg?: string; color?: string; border?: string; size?: number; disabled?: boolean; sub?: string },
+    onTap: () => void,
+  ): void {
+    const ctx = this.ctx;
+    const bg = opts.disabled ? '#1a2033' : opts.bg ?? '#242c44';
+    const color = opts.disabled ? '#6b7590' : opts.color ?? '#ffffff';
+    this.box(x, y, w, h, bg, opts.border ?? '#0d0d14', 2);
+    if (!opts.disabled) {
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(x + 2, y + 2, w - 4, 2);
+    }
+    ctx.font = `900 ${opts.size ?? 13}px ${FONT}`;
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (opts.sub) {
+      ctx.fillText(this.clipText(label, w - 12), x + w / 2, y + h * 0.38);
+      ctx.font = `700 10px ${FONT}`;
+      ctx.fillStyle = opts.disabled ? '#565e78' : '#b8c0d8';
+      ctx.fillText(this.clipText(opts.sub, w - 12), x + w / 2, y + h * 0.72);
+    } else {
+      ctx.fillText(this.clipText(label, w - 10), x + w / 2, y + h / 2 + 1);
+    }
+    if (!opts.disabled) this.addClippedHit(x, y, w, h, clipY, clipH, () => onTap());
+  }
+
+  private originShortTag(origin: OriginDef): string {
+    const parts: string[] = [];
+    const s = origin.stats;
+    if (s?.hp) parts.push(`HP${s.hp > 0 ? `+${s.hp}` : s.hp}`);
+    if (s?.atk) parts.push(`攻${s.atk > 0 ? `+${s.atk}` : s.atk}`);
+    if (s?.def) parts.push(`防${s.def > 0 ? `+${s.def}` : s.def}`);
+    if (s?.spd) parts.push(`速+${s.spd}`);
+    if (s?.crit) parts.push(`暴+${Math.round(s.crit * 100)}%`);
+    if (s?.dodge) parts.push(`闪+${Math.round(s.dodge * 100)}%`);
+    if (s?.energyGain) parts.push(`充+${Math.round(s.energyGain * 100)}%`);
+    if (origin.startGoldDelta) parts.push(`开局+${origin.startGoldDelta}币`);
+    if (origin.extraRerolls) parts.push(`+${origin.extraRerolls}免费刷新`);
+    const firstCons = origin.startConsumables?.[0] ? getConsumable(origin.startConsumables[0])?.name : null;
+    if (firstCons) parts.push(`带「${firstCons}」`);
+    return parts.length > 0 ? parts.join(' ') : origin.title;
   }
 
   private clipText(s: string, maxW: number): string {
@@ -254,15 +333,21 @@ export class DouyinCanvasRenderer {
 
     if (this.game.screen === 'title') {
       this.drawTitle(now);
-    } else if (this.game.screen === 'intro') {
-      this.drawIntro(now);
     } else {
-      this.drawRun(now, dt);
+      this.showOriginModal = false;
+      if (this.game.screen === 'intro') {
+        this.drawIntro(now);
+      } else {
+        this.drawRun(now, dt);
+      }
     }
 
     // 浮层弹窗（按优先级从低到高）
     if (this.game.run && (this.game.run.phase === 'dead' || this.game.run.phase === 'victory')) {
       this.drawSummaryCard();
+    }
+    if (this.showOriginModal && this.game.screen === 'title') {
+      this.drawOriginModal();
     }
     if (this.game.showStarterCompanionStory) {
       this.drawStarterDogModal();
@@ -291,21 +376,22 @@ export class DouyinCanvasRenderer {
     const { ctx, metrics, game } = this;
     const { width: w, height: h, safeTop, safeBottom } = metrics;
     const meta = game.meta;
-    let y = safeTop + 10;
-    const compact = h - safeTop - safeBottom < 700 || game.hasSavedRun;
+    const usableH = h - safeTop - safeBottom;
+    const compact = usableH < 700 || (usableH < 740 && game.hasSavedRun);
+    let y = safeTop + (compact ? 4 : 8);
 
     // 顶部徽标 + 适龄提示（抖音公开上线合规必需）+ 侧边栏入口有奖按钮
-    this.box(14, y, 34, 22, '#1f7a3a', '#4ade80', 2);
+    this.box(14, y, 32, 22, '#1f7a3a', '#4ade80', 2);
     ctx.font = `900 11px ${FONT}`;
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('8+', 31, y + 11);
+    ctx.fillText('8+', 30, y + 11);
 
     if (game.sidebarAvailable) {
       const claimed = game.isSidebarClaimedToday();
       this.btn(
-        54,
+        52,
         y,
         92,
         22,
@@ -321,63 +407,132 @@ export class DouyinCanvasRenderer {
         },
       );
     } else {
-      this.box(w / 2 - 96, y, 192, 22, '#131826', '#22d3ee', 2);
+      const pillW = Math.min(184, w - 165);
+      this.box(52, y, pillW, 22, '#131826', '#22d3ee', 2);
       ctx.font = `700 10px ${FONT}`;
       ctx.fillStyle = '#22d3ee';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('无限流 · 抽象像素 ROGUELIKE', w / 2, y + 11);
+      ctx.fillText(this.clipText('无限流 · 抽象像素 ROGUELIKE', pillW - 10), 52 + pillW / 2, y + 11);
     }
-    y += 26;
+    y += compact ? 24 : 26;
 
     // 主角 + 大运重卡插画
     const bob = Math.round(Math.sin(now / 320)) * 2;
-    const heroScale = compact ? 2.4 : 2.8;
-    const truckScale = compact ? 3.2 : 3.6;
-    drawSprite(ctx, 'hero', w / 2 - (compact ? 96 : 112), y + (compact ? 8 : 10) + bob, heroScale);
-    drawSprite(ctx, 'truck', w / 2 - (compact ? 44 : 54), y + 4, truckScale);
-    y += compact ? 54 : 66;
+    const heroScale = compact ? 2.1 : 2.7;
+    const truckScale = compact ? 2.8 : 3.5;
+    drawSprite(ctx, 'hero', w / 2 - (compact ? 84 : 106), y + (compact ? 6 : 8) + bob, heroScale);
+    drawSprite(ctx, 'truck', w / 2 - (compact ? 38 : 48), y + 2, truckScale);
+    y += compact ? 48 : 62;
 
-    this.outlined('快来撞大运', w / 2, y + 12, '#ffe14d', compact ? 26 : 30);
-    y += compact ? 28 : 34;
-    ctx.font = `700 11px ${FONT}`;
+    this.outlined('快来撞大运', w / 2, y + (compact ? 11 : 13), '#ffe14d', compact ? 24 : 29);
+    y += compact ? 24 : 30;
+    ctx.font = `700 ${compact ? 10 : 11}px ${FONT}`;
     ctx.fillStyle = '#ff6ec7';
     ctx.textAlign = 'center';
-    ctx.fillText(`「被大运重卡创飞，随机转生到${WORLD_IDS.length}个抽象位面」`, w / 2, y + 7);
-    y += compact ? 18 : 22;
+    ctx.fillText(`「被大运重卡创飞，随机转生到${WORLD_IDS.length}个抽象位面」`, w / 2, y + 6);
+    y += compact ? 15 : 19;
 
     // 若有上次中断的局内存档，显示续玩按钮
     if (game.hasSavedRun) {
-      this.btn(14, y, w - 28, 32, '▶ 继续上次撞大运（已自动存档）', { bg: '#1e3a2f', border: '#4ade80', color: '#4ade80', size: 12 }, () => {
+      this.btn(14, y, w - 28, compact ? 28 : 32, '▶ 继续上次撞大运（已自动存档）', { bg: '#1e3a2f', border: '#4ade80', color: '#4ade80', size: compact ? 11 : 12 }, () => {
         game.resumeSavedRun();
       });
-      y += 38;
+      y += compact ? 32 : 36;
     }
 
     // 底部操作区锚点（含抖音过审必需《健康游戏忠告》）
-    const bottomY = h - safeBottom - 148;
-    const chaosY = bottomY - 32;
+    const bottomEdge = h - safeBottom;
+    const noticeY = bottomEdge - 24;
+    const metaBtnH = compact ? 32 : 36;
+    const metaBtnY = noticeY - 4 - metaBtnH;
+    const startBtnH = compact ? 38 : 42;
+    const startBtnY = metaBtnY - 5 - startBtnH;
+    const statsY = startBtnY - 10;
+    const chaosH = compact ? 24 : 26;
+    const chaosY = startBtnY - 19 - chaosH;
 
-    // 六大位面卡片（2 列 × 3 行紧凑网格）
+    // 中部区：10 大位面分页卡片 + 出身/内卷 + 每日挑战
+    const midTop = y;
+    const midBottom = chaosY - 5;
+    const originHeatH = compact ? 44 : 46;
+    const dailyH = compact ? 38 : 40;
+    const midControlsH = originHeatH + 5 + dailyH;
+    const availGridH = midBottom - midTop - midControlsH - 8;
+    const headerH = 22;
+    const headerGap = 4;
+    const rowGap = 5;
+    const cardH = Math.min(54, Math.max(34, Math.floor((availGridH - headerH - headerGap - rowGap * 2) / 3)));
+    const gridTotalH = headerH + headerGap + cardH * 3 + rowGap * 2;
+    const extraMid = Math.max(0, midBottom - midTop - gridTotalH - midControlsH - 8);
+    const gridTop = midTop + Math.min(8, Math.floor(extraMid * 0.25));
+
+    // 分页头（第1页前6个位面 / 第2页后4个位面）
+    const perPage = 6;
+    const totalPages = Math.max(1, Math.ceil(WORLD_IDS.length / perPage));
+    this.worldPage = Math.max(0, Math.min(totalPages - 1, this.worldPage));
+    const pageWorlds = WORLD_IDS.slice(this.worldPage * perPage, (this.worldPage + 1) * perPage);
+
     ctx.font = `700 10px ${FONT}`;
     ctx.fillStyle = '#8a90a8';
     ctx.textAlign = 'left';
-    ctx.fillText('定向撞大运 · 到访过即可自选', 14, y + 5);
-    ctx.fillStyle = '#4ade80';
-    ctx.textAlign = 'right';
-    ctx.fillText('未到访位面权重 ×5', w - 14, y + 5);
-    y += 14;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.clipText(`定向撞大运 · 到访自选 (${WORLD_IDS.length}位面)`, w - 188), 14, gridTop + headerH / 2);
 
+    const pagX = w - 168;
+    this.btn(
+      pagX,
+      gridTop,
+      58,
+      headerH,
+      '◀ 上一页',
+      {
+        bg: this.worldPage > 0 ? '#1e2740' : '#141926',
+        color: this.worldPage > 0 ? '#22d3ee' : '#565e78',
+        disabled: this.worldPage === 0,
+        size: 9,
+      },
+      () => {
+        this.worldPage = Math.max(0, this.worldPage - 1);
+      },
+    );
+    this.btn(
+      pagX + 61,
+      gridTop,
+      32,
+      headerH,
+      `${this.worldPage + 1}/${totalPages}`,
+      { bg: '#131826', color: '#ffe14d', border: '#2a3555', size: 10 },
+      () => {
+        this.worldPage = (this.worldPage + 1) % totalPages;
+      },
+    );
+    this.btn(
+      pagX + 96,
+      gridTop,
+      58,
+      headerH,
+      '下一页 ▶',
+      {
+        bg: this.worldPage < totalPages - 1 ? '#1e2740' : '#141926',
+        color: this.worldPage < totalPages - 1 ? '#22d3ee' : '#565e78',
+        disabled: this.worldPage >= totalPages - 1,
+        size: 9,
+      },
+      () => {
+        this.worldPage = Math.min(totalPages - 1, this.worldPage + 1);
+      },
+    );
+
+    const gridY = gridTop + headerH + headerGap;
     const colGap = 6;
-    const rowGap = 5;
     const cardW = Math.floor((w - 28 - colGap) / 2);
-    const cardH = Math.min(54, Math.max(38, Math.floor((chaosY - 6 - y - rowGap * 2) / 3)));
 
-    WORLD_IDS.forEach((id, idx) => {
+    pageWorlds.forEach((id, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       const cx = 14 + col * (cardW + colGap);
-      const cy = y + row * (cardH + rowGap);
+      const cy = gridY + row * (cardH + rowGap);
       const wd = getWorld(id);
       const unlocked = worldUnlocked(meta, id);
       const cleared = meta.clearedWorlds.includes(id);
@@ -408,39 +563,136 @@ export class DouyinCanvasRenderer {
       this.addHit(cx, cy, cardW, cardH, () => game.startIntro('direct', id));
     });
 
+    // 第 2 页底部第 3 行空位展示提示卡，防止切换页时下方控件跳动
+    if (pageWorlds.length <= 4) {
+      const hintY = gridY + 2 * (cardH + rowGap);
+      this.box(14, hintY, w - 28, cardH, '#101524', '#242f4d', 1);
+      ctx.font = `700 10px ${FONT}`;
+      ctx.fillStyle = '#4ade80';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🌍 已到访 ${meta.visitedWorlds.length}/${WORLD_IDS.length} · 已通关 ${meta.clearedWorlds.length}/${WORLD_IDS.length}`, w / 2, hintY + cardH * 0.36);
+      ctx.font = `700 9px ${FONT}`;
+      ctx.fillStyle = '#8a90a8';
+      ctx.fillText('💡 点击「快来撞大运」将优先 5 倍权重撞入未到访位面！', w / 2, hintY + cardH * 0.7);
+    }
+
+    // 出身选择条 + 内卷难度切换按钮
+    const originHeatY = gridTop + gridTotalH + 6 + Math.min(8, Math.floor(extraMid * 0.35));
+    const heatW = 92;
+    const origW = w - 28 - heatW - 6;
+    const origin = getOrigin(meta.selectedOrigin);
+
+    this.box(14, originHeatY, origW, originHeatH, '#131929', '#22d3ee', 2);
+    drawSpriteCentered(ctx, origin.spriteId, 34, originHeatY + originHeatH / 2, 1.85);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 11px ${FONT}`;
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillText(this.clipText(`🎭 出身：${origin.name}`, origW - 88), 54, originHeatY + originHeatH * 0.33);
+    this.box(14 + origW - 44, originHeatY + 4, 38, 15, '#1e2740', '#22d3ee', 1);
+    ctx.font = `700 8px ${FONT}`;
+    ctx.fillStyle = '#22d3ee';
+    ctx.textAlign = 'center';
+    ctx.fillText('6选1▾', 14 + origW - 25, originHeatY + 11.5);
+    ctx.textAlign = 'left';
+    ctx.font = `700 9px ${FONT}`;
+    ctx.fillStyle = '#b8c0d8';
+    ctx.fillText(this.clipText(this.originShortTag(origin), origW - 46), 54, originHeatY + originHeatH * 0.72);
+    this.addHit(14, originHeatY, origW, originHeatH, () => {
+      this.scrolls['originList'] = 0;
+      this.showOriginModal = true;
+    });
+
+    const heat = Math.max(0, Math.min(5, meta.selectedHeat ?? 0));
+    const heatDef = getHeatLevel(heat);
+    const heatColor = heat === 0 ? '#8a90a8' : heat <= 2 ? '#fbbf24' : heat <= 4 ? '#fb923c' : '#ff4d4f';
+    this.btn(
+      14 + origW + 6,
+      originHeatY,
+      heatW,
+      originHeatH,
+      `🔥 内卷 Lv.${heat}`,
+      {
+        bg: heat === 0 ? '#182035' : '#261822',
+        color: heatColor,
+        border: heat === 0 ? '#2a3555' : heatColor,
+        sub: `${heatDef.name}${heatDef.pointsMul > 1 ? ` ×${heatDef.pointsMul}` : ''}`,
+        size: 11,
+      },
+      () => {
+        const nextHeat = (heat + 1) % 6;
+        game.selectHeat(nextHeat);
+        const nh = getHeatLevel(nextHeat);
+        game.showToast(`🔥 内卷 Lv.${nextHeat}「${nh.name}」：${nh.desc}`, 2400);
+      },
+    );
+
+    // 每日挑战按钮
+    const dailyY = originHeatY + originHeatH + 5;
+    const daily = getDailyChallenge(todayDateKey(), WORLD_IDS);
+    const dWorld = getWorld(daily.worldId);
+    const dMod = getDailyModifier(daily.modId);
+    const dailyDone = meta.dailyCompletedDate === daily.dateKey;
+    this.box(14, dailyY, w - 28, dailyH, '#151b2d', dailyDone ? '#4ade80' : '#ffe14d', 2);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 11px ${FONT}`;
+    ctx.fillStyle = dailyDone ? '#4ade80' : '#ffe14d';
+    ctx.fillText(this.clipText(`📅 每日挑战 · ${dWorld.shortName} · ${dMod?.emoji ?? ''}${dMod?.name ?? ''}`, w - 114), 22, dailyY + dailyH * 0.34);
+    ctx.font = `700 9px ${FONT}`;
+    ctx.fillStyle = '#b8c0d8';
+    ctx.fillText(this.clipText(dMod?.desc ?? '', w - 114), 22, dailyY + dailyH * 0.72);
+    this.box(w - 88, dailyY + Math.round((dailyH - 22) / 2), 68, 22, dailyDone ? '#1e3a2f' : '#ffe14d', '#0d0d14', 1);
+    ctx.font = `900 10px ${FONT}`;
+    ctx.fillStyle = dailyDone ? '#4ade80' : '#0d0d14';
+    ctx.textAlign = 'center';
+    ctx.fillText(dailyDone ? '✓ 已通关' : '出击 ▶', w - 54, dailyY + dailyH / 2 + 0.5);
+    this.addHit(14, dailyY, w - 28, dailyH, () => game.startDailyRun());
+
     // 抽象浓度开关
     const chaos = meta.chaosMode;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = `900 11px ${FONT}`;
     ctx.fillStyle = '#ff6ec7';
-    ctx.fillText('抽象浓度', 14, chaosY + 13);
-    this.btn(w - 196, chaosY, 88, 26, '🌀 彻底发疯', { bg: chaos ? '#ff6ec7' : '#1b2236', color: chaos ? '#0d0d14' : '#8a90a8', size: 11 }, () => game.setChaosMode(true));
-    this.btn(w - 102, chaosY, 88, 26, '🙂 文明打工', { bg: !chaos ? '#22d3ee' : '#1b2236', color: !chaos ? '#0d0d14' : '#8a90a8', size: 11 }, () => game.setChaosMode(false));
+    ctx.fillText('抽象浓度', 14, chaosY + chaosH / 2);
+    this.btn(w - 196, chaosY, 88, chaosH, '🌀 彻底发疯', { bg: chaos ? '#ff6ec7' : '#1b2236', color: chaos ? '#0d0d14' : '#8a90a8', size: 11 }, () => game.setChaosMode(true));
+    this.btn(w - 102, chaosY, 88, chaosH, '🙂 文明打工', { bg: !chaos ? '#22d3ee' : '#1b2236', color: !chaos ? '#0d0d14' : '#8a90a8', size: 11 }, () => game.setChaosMode(false));
 
     // 底部操作区文字 & 按钮
-    ctx.font = `700 11px ${FONT}`;
+    ctx.font = `700 10px ${FONT}`;
     ctx.fillStyle = '#b8c0d8';
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.fillText(
-      `⚡梗能量 ${meta.memePoints}  ·  🏆通关 ${meta.wins}/${meta.runs}  ·  🌍位面 ${meta.visitedWorlds.length}/${WORLD_IDS.length}  ·  🎬结局 ${meta.codex.endings.length}/${ALL_ENDINGS.length}`,
+      this.clipText(
+        `⚡梗能量 ${meta.memePoints}  ·  🏆通关 ${meta.wins}/${meta.runs}  ·  🌍位面 ${meta.visitedWorlds.length}/${WORLD_IDS.length}  ·  🎬结局 ${meta.codex.endings.length}/${ALL_ENDINGS.length}`,
+        w - 20,
+      ),
       w / 2,
-      bottomY + 6,
+      statsY,
     );
-    this.btn(14, bottomY + 18, w - 28, 44, '🚚  快 来 撞 大 运 ！', { bg: '#ff6ec7', color: '#0d0d14', size: 17 }, () => game.startIntro('random'));
-    const halfW = (w - 36) / 2;
-    this.btn(14, bottomY + 68, halfW, 38, '✨ 天赋树', { bg: '#1e2740', color: '#22d3ee', size: 14 }, () => {
+    this.btn(14, startBtnY, w - 28, startBtnH, '🚚  快 来 撞 大 运 ！', { bg: '#ff6ec7', color: '#0d0d14', size: compact ? 15 : 17 }, () => game.startIntro('random'));
+    const triW = Math.floor((w - 28 - 12) / 3);
+    this.btn(14, metaBtnY, triW, metaBtnH, '✨ 天赋树', { bg: '#1e2740', color: '#22d3ee', size: compact ? 12 : 13 }, () => {
+      this.scrolls['talents'] = 0;
       game.metaTab = 'talents';
     });
-    this.btn(22 + halfW, bottomY + 68, halfW, 38, '📖 热梗图鉴', { bg: '#1e2740', color: '#ffe14d', size: 14 }, () => {
+    this.btn(14 + triW + 6, metaBtnY, triW, metaBtnH, `🏆 成就 ${meta.achievements.length}/${ACHIEVEMENTS.length}`, { bg: '#1e2740', color: '#4ade80', size: compact ? 11 : 12 }, () => {
+      this.scrolls['achievements'] = 0;
+      game.metaTab = 'achievements';
+    });
+    this.btn(14 + (triW + 6) * 2, metaBtnY, w - 28 - (triW + 6) * 2, metaBtnH, '📖 图鉴', { bg: '#1e2740', color: '#ffe14d', size: compact ? 12 : 13 }, () => {
+      this.scrolls['codexList'] = 0;
       game.metaTab = 'codex';
     });
     ctx.font = `400 8px ${FONT}`;
     ctx.fillStyle = '#5c647d';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。', w / 2, bottomY + 120);
-    ctx.fillText('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。', w / 2, bottomY + 132);
+    ctx.fillText('抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。', w / 2, noticeY + 4);
+    ctx.fillText('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。', w / 2, noticeY + 15);
   }
 
   // ------------------------------------------------------------------ 2. 大运开场动画
@@ -500,6 +752,10 @@ export class DouyinCanvasRenderer {
       ctx.strokeRect(sx - 2, sy - 2, slotW + 4, slotH + 4);
       if (landed) {
         this.outlined(target.name, w / 2, sy + slotH + 34, target.accent, 15);
+        if (intro.isDaily) {
+          const dm = getDailyModifier(intro.dailyMod);
+          this.outlined(`📅 每日词缀：${dm?.emoji ?? ''} ${dm?.name ?? ''}`, w / 2, sy + slotH + 58, '#ffe14d', 12);
+        }
       }
       ctx.font = `700 11px ${FONT}`;
       ctx.fillStyle = '#6b7590';
@@ -552,7 +808,17 @@ export class DouyinCanvasRenderer {
       const ty = heroGround - truckH + 6;
       drawSprite(ctx, 'truck', tx, ty, truckScale);
       this.outlined('大运', tx + 30 * truckScale, ty + 8.5 * truckScale, '#ffe14d', Math.round(4.4 * truckScale), 'center', '#7a1016');
-      if (intro.mode === 'direct') {
+      if (intro.isDaily) {
+        const dm = getDailyModifier(intro.dailyMod);
+        const signText = `📅 每日：${target.shortName}${dm ? ` · ${dm.emoji}${dm.name}` : ''}`;
+        const sw = Math.min(w - 28, Math.max(140, 20 + signText.length * 10));
+        this.box(tx + 2, ty - 28, sw, 24, '#ffe14d', '#0d0d14', 2);
+        ctx.font = `900 11px ${FONT}`;
+        ctx.fillStyle = '#0d0d14';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(this.clipText(signText, sw - 8), tx + 2 + sw / 2, ty - 16);
+      } else if (intro.mode === 'direct') {
         const sw = Math.min(180, 28 + target.truckSign.length * 13);
         this.box(tx + 2, ty - 28, sw, 24, '#ffe14d', '#0d0d14', 2);
         ctx.font = `900 12px ${FONT}`;
@@ -579,12 +845,19 @@ export class DouyinCanvasRenderer {
     const { width: w, height: h, safeTop, safeBottom } = metrics;
 
     const topH = 50;
-    const quickH = 38;
+    const quickH = 68;
     const navH = 46;
     const usableH = h - safeTop - safeBottom;
-    const stageH = Math.round(Math.min(usableH * 0.4, w * 0.86));
-    const choiceH = run.phase === 'explore' ? 54 : Math.max(150, Math.round(usableH * 0.28));
-    const logH = Math.max(60, usableH - topH - stageH - quickH - choiceH - navH);
+    const choiceH =
+      run.phase === 'explore'
+        ? 50
+        : run.phase === 'shop'
+          ? Math.max(200, Math.round(usableH * 0.31))
+          : Math.max(176, Math.round(usableH * 0.27));
+    const minLogH = 48;
+    const maxStage = Math.max(160, usableH - topH - quickH - choiceH - minLogH - navH);
+    const stageH = Math.min(Math.round(Math.min(usableH * 0.36, w * 0.8)), maxStage);
+    const logH = Math.max(minLogH, usableH - topH - stageH - quickH - choiceH - navH);
 
     const yTop = safeTop;
     const yStage = yTop + topH;
@@ -956,7 +1229,7 @@ export class DouyinCanvasRenderer {
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${u.hp}/${u.maxHp}`, bx + barW - 3, by + 6);
+      ctx.fillText(u.shield > 0 ? `${u.hp}/${u.maxHp} 🛡${u.shield}` : `${u.hp}/${u.maxHp}`, bx + barW - 3, by + 6);
       // ATB
       this.box(bx, groundY + 10, barW, 7, '#1a0f14', '#0d0d14', 1);
       ctx.fillStyle = isPlayer ? '#22d3ee' : '#ff9f1c';
@@ -1013,7 +1286,7 @@ export class DouyinCanvasRenderer {
       ctx.fillText(d.text, d.x, d.y);
     }
 
-    // 24×24 像素大手势特写
+    // 24×24 像素大手势特写（含 gesture_thumbsup）
     if (this.gesture) {
       const age = (now - this.gesture.since) / 1000;
       if (age >= 0.9 || outro) {
@@ -1021,10 +1294,13 @@ export class DouyinCanvasRenderer {
       } else {
         ctx.fillStyle = 'rgba(5,6,10,0.55)';
         ctx.fillRect(x, y, w, h);
-        const gs = Math.max(2, Math.floor((Math.min(w, h) * 0.58) / 24));
+        const gs = Math.max(2, Math.floor((Math.min(w, h) * 0.54) / 24));
         drawSpriteCentered(ctx, this.gesture.spriteId, x + w / 2, y + h * 0.42, gs);
         if (this.gesture.caption) {
-          this.outlined(this.gesture.caption.split('\n')[0], x + w / 2, y + h * 0.82, this.gesture.color, 18, 'center', '#ff4d4f');
+          const capLines = this.gesture.caption.split('\n').filter(Boolean);
+          capLines.slice(0, 2).forEach((line, li) => {
+            this.outlined(line, x + w / 2, y + h * 0.78 + li * 20, this.gesture!.color, capLines.length > 1 ? 15 : 18, 'center', '#ff4d4f');
+          });
         }
       }
     }
@@ -1121,7 +1397,7 @@ export class DouyinCanvasRenderer {
   }
 
   private drawQuickBar(x: number, y: number, w: number, h: number, now: number): void {
-    const { game } = this;
+    const { ctx, game } = this;
     const run = game.run!;
     const c = game.combat;
     const energy = Math.round(run.player.energy);
@@ -1129,12 +1405,13 @@ export class DouyinCanvasRenderer {
     const blink = ready && Math.floor(now / 200) % 2 === 0;
 
     this.box(x, y, w, h, '#0e1320', '#0d0d14', 2);
+    const topRowH = 30;
     const ultLabel = ready ? `⚡ 点击释放「${c?.ultName ?? '热梗大招'}」！` : `⚡ 大招充能 ${energy}%`;
     this.btn(
       x + 6,
       y + 4,
       w - 94,
-      h - 8,
+      topRowH,
       ultLabel,
       {
         bg: ready ? (blink ? '#ffe14d' : '#ff9f1c') : '#1a2033',
@@ -1144,8 +1421,46 @@ export class DouyinCanvasRenderer {
       },
       () => game.castUlt(),
     );
-    this.btn(x + w - 82, y + 4, 34, h - 8, game.manualPaused ? '▶' : '⏸', { bg: '#1e2740', color: '#ffe14d', size: 12 }, () => game.togglePause());
-    this.btn(x + w - 44, y + 4, 38, h - 8, `${game.speed}x`, { bg: game.speed === 2 ? '#22d3ee' : '#1e2740', color: game.speed === 2 ? '#0d0d14' : '#ffffff', size: 12 }, () => game.toggleSpeed());
+    this.btn(x + w - 82, y + 4, 34, topRowH, game.manualPaused ? '▶' : '⏸', { bg: '#1e2740', color: '#ffe14d', size: 12 }, () => game.togglePause());
+    this.btn(x + w - 44, y + 4, 38, topRowH, `${game.speed}x`, { bg: game.speed === 2 ? '#22d3ee' : '#1e2740', color: game.speed === 2 ? '#0d0d14' : '#ffffff', size: 12 }, () => game.toggleSpeed());
+
+    // 随身梗道具快捷栏（最多 3 个消耗品胶囊，outro 期间锁定）
+    const slotY = y + 38;
+    const slotH = Math.max(22, h - 42);
+    const gap = 6;
+    const slotW = Math.floor((w - 12 - gap * (CONSUMABLE_MAX - 1)) / CONSUMABLE_MAX);
+    const inCombat = !!c;
+    const locked = !!game.outro || run.phase === 'dead' || run.phase === 'victory' || (inCombat && c?.phase !== 'running');
+
+    for (let i = 0; i < CONSUMABLE_MAX; i++) {
+      const sx = x + 6 + i * (slotW + gap);
+      const cid = run.player.consumables[i];
+      const cdef = cid ? getConsumable(cid) : null;
+      if (!cdef) {
+        this.box(sx, slotY, slotW, slotH, '#121726', '#1f2840', 1);
+        ctx.font = `700 9px ${FONT}`;
+        ctx.fillStyle = '#4c5570';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🎒 空道具槽', sx + slotW / 2, slotY + slotH / 2);
+        continue;
+      }
+      const exploreDim = !inCombat && !cdef.usableInExplore;
+      const borderCol = locked ? '#2a3045' : exploreDim ? '#3a4668' : RARITY_COLORS[cdef.rarity];
+      const bgCol = locked ? '#111624' : exploreDim ? '#151c2e' : '#1a233b';
+      this.box(sx, slotY, slotW, slotH, bgCol, borderCol, 1.5);
+      drawSpriteCentered(ctx, cdef.spriteId, sx + 13, slotY + slotH / 2, 1.45, { alpha: locked || exploreDim ? 0.45 : 1 });
+      ctx.font = `700 10px ${FONT}`;
+      ctx.fillStyle = locked ? '#565e78' : exploreDim ? '#8a90a8' : '#f1f5f9';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.clipText(cdef.name, slotW - 26), sx + 23, slotY + slotH / 2);
+      if (!locked) {
+        this.addHit(sx, slotY, slotW, slotH, () => {
+          game.useConsumable(i);
+        });
+      }
+    }
   }
 
   private drawLogArea(x: number, y: number, w: number, h: number): void {
@@ -1285,22 +1600,102 @@ export class DouyinCanvasRenderer {
     }
 
     if (run.phase === 'shop') {
+      const world = getWorld(run.worldId);
+      const rerollCost = shopRerollCost(run);
+      const canReroll = rerollCost === 0 || run.player.gold >= rerollCost;
+      const discountTxt = run.dailyMod === 'daily_half_shop' ? ' · 5折' : hasShopDiscount(run.player) ? ' · 会员折' : '';
+
+      ctx.font = `900 11px ${FONT}`;
+      ctx.fillStyle = '#ffe14d';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.clipText(`🛒 ${world.shopName}${discountTxt}`, w - 138), x + 8, y + 15);
+
+      const rerollLabel = rerollCost === 0 ? `🔄 刷新(免×${run.player.shopRerollsLeft})` : `🔄 刷新 ${rerollCost}${world.currencyEmoji}`;
+      this.btn(
+        x + w - 126,
+        y + 4,
+        118,
+        22,
+        rerollLabel,
+        {
+          bg: rerollCost === 0 ? '#16362d' : canReroll ? '#1e2740' : '#141926',
+          color: rerollCost === 0 ? '#4ade80' : canReroll ? '#22d3ee' : '#6b7590',
+          border: rerollCost === 0 ? '#4ade80' : '#0d0d14',
+          size: 10,
+        },
+        () => game.rerollShop(),
+      );
+
       const offers = run.shopOffers;
-      const rowH = Math.min(34, Math.floor((h - 46) / Math.max(1, offers.length)) - 3);
+      const listY = y + 30;
+      const listH = Math.max(40, h - 68);
+      const gap = 3;
+      const rowH = Math.max(26, Math.min(34, Math.floor((listH - Math.max(0, offers.length - 1) * gap) / Math.max(1, offers.length))));
+      const totalListH = offers.length * (rowH + gap);
+      const scroll = this.addScrollZone('shopOffers', x, listY, w, listH, totalListH - listH);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 2, listY, w - 4, listH);
+      ctx.clip();
+
       offers.forEach((o, i) => {
-        const price = shopPriceOf(o.price, run.player);
-        const can = !o.sold && run.player.gold >= price;
-        this.btn(
-          x + 8,
-          y + 6 + i * (rowH + 3),
-          w - 16,
-          rowH,
-          o.sold ? `已售罄 · ${o.label}` : `${o.label}  (${price}${getWorld(run.worldId).currencyEmoji})`,
-          { bg: can ? '#1d2742' : '#141926', color: can ? '#ffe14d' : '#6b7590', disabled: !can, size: 11 },
-          () => game.buyShop(o.id),
-        );
+        const ry = listY + i * (rowH + gap) - scroll;
+        if (ry + rowH < listY || ry > listY + listH) return;
+        const price = shopPriceOf(o.price, run.player, { heat: run.heat, dailyMod: run.dailyMod });
+        const fullCons = o.kind === 'consumable' && run.player.consumables.length >= CONSUMABLE_MAX;
+        const canBuy = !o.sold && !fullCons && run.player.gold >= price;
+
+        let name = o.label;
+        let sub = o.desc;
+        let sprite = o.spriteId;
+        let tagCol = '#22d3ee';
+
+        if (o.kind === 'consumable') {
+          const cdef = getConsumable(o.consumableId);
+          name = cdef?.name ?? o.label;
+          sprite = cdef?.spriteId ?? o.spriteId;
+          tagCol = cdef ? RARITY_COLORS[cdef.rarity] : '#4ade80';
+          sub = fullCons ? `道具栏已满(${CONSUMABLE_MAX}/${CONSUMABLE_MAX})` : `[道具] ${cdef?.desc ?? o.desc}`;
+        } else if (o.kind === 'item') {
+          const base = o.item ? getItem(o.item.baseId) : o.relicId ? getItem(o.relicId) : null;
+          name = base?.name ?? o.label;
+          sprite = base?.spriteId ?? o.spriteId;
+          tagCol = o.item ? RARITY_COLORS[o.item.rarity] : base ? RARITY_COLORS[base.rarity] : '#ffe14d';
+          sub = o.item ? [fmtAffix(o.item.mainStat), ...o.item.affixes.map(fmtAffix)].join(' ') : (base?.desc ?? o.desc);
+        }
+
+        this.box(x + 8, ry, w - 16, rowH, o.sold ? '#111521' : canBuy ? '#18223a' : '#141926', o.sold ? '#22283a' : canBuy ? tagCol : '#263048', 1.5);
+        drawSpriteCentered(ctx, sprite, x + 22, ry + rowH / 2, 1.5, { alpha: o.sold ? 0.35 : 1 });
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        if (rowH >= 28) {
+          ctx.font = `900 10px ${FONT}`;
+          ctx.fillStyle = o.sold ? '#6b7590' : tagCol;
+          ctx.fillText(this.clipText(name, w - 104), x + 35, ry + rowH * 0.33);
+          ctx.font = `700 9px ${FONT}`;
+          ctx.fillStyle = o.sold ? '#525970' : '#9aa3bd';
+          ctx.fillText(this.clipText(sub, w - 104), x + 35, ry + rowH * 0.72);
+        } else {
+          ctx.font = `700 10px ${FONT}`;
+          ctx.fillStyle = o.sold ? '#6b7590' : tagCol;
+          ctx.fillText(this.clipText(`${name} · ${sub}`, w - 104), x + 35, ry + rowH / 2);
+        }
+
+        ctx.font = `900 10px ${FONT}`;
+        ctx.textAlign = 'right';
+        ctx.fillStyle = o.sold ? '#5e6680' : canBuy ? '#ffe14d' : '#ff6b6b';
+        ctx.fillText(o.sold ? '已售罄' : `${price}${world.currencyEmoji}`, x + w - 14, ry + rowH / 2);
+
+        if (!o.sold) {
+          this.addClippedHit(x + 8, ry, w - 16, rowH, listY, listH, () => game.buyShop(o.id));
+        }
       });
-      this.btn(x + 8, y + h - 36, w - 16, 30, '🚪 离开商店', { bg: '#242c44', color: '#c8cde0', size: 12 }, () => game.leaveShop());
+      ctx.restore();
+
+      this.btn(x + 8, y + h - 34, w - 16, 28, '🚪 离开商店', { bg: '#242c44', color: '#c8cde0', size: 12 }, () => game.leaveShop());
       return;
     }
 
@@ -1328,11 +1723,13 @@ export class DouyinCanvasRenderer {
         const by = y + descH + i * (btnH + 5) - scroll;
         if (by + btnH < y || by > y + h) return;
         const badge = ch.requiresRelic ? '★遗物 ' : ch.requiresGold ? `💰${ch.requiresGold} ` : ch.check ? `🎲检定 ` : '';
-        this.btn(
+        this.clippedBtn(
           x + 8,
           by,
           w - 16,
           btnH,
+          y + 2,
+          h - 4,
           `${badge}${ch.text}`,
           {
             bg: av.ok ? (ch.requiresRelic ? '#3b1f5e' : '#1e2740') : '#141926',
@@ -1374,16 +1771,18 @@ export class DouyinCanvasRenderer {
     const p = game.run!.player;
     const eqCnt = Object.values(p.equipment).filter(Boolean).length;
     const tabs: Array<{ id: Exclude<typeof game.drawerTab, null>; label: string }> = [
-      { id: 'equipment', label: `🎒装备/${eqCnt}` },
+      { id: 'equipment', label: `⚔装备/${eqCnt}` },
+      { id: 'consumables', label: `🎒道具/${p.consumables.length}` },
       { id: 'relics', label: `💎遗物/${p.relics.length}` },
       { id: 'synergy', label: '🔗羁绊' },
       { id: 'companion', label: '🐾跟班' },
     ];
     this.box(x, y, w, h, '#0d111d', '#0d0d14', 2);
-    const bw = Math.floor((w - 20) / 4);
+    const gap = 3;
+    const bw = Math.floor((w - 8 - gap * (tabs.length - 1)) / tabs.length);
     tabs.forEach((t, i) => {
       const active = game.drawerTab === t.id;
-      this.btn(x + 4 + i * (bw + 4), y + 4, bw, h - 8, t.label, { bg: active ? '#324066' : '#182035', color: active ? '#ffe14d' : '#c8cde0', size: 11 }, () => {
+      this.btn(x + 4 + i * (bw + gap), y + 4, bw, h - 8, t.label, { bg: active ? '#324066' : '#182035', color: active ? '#ffe14d' : '#c8cde0', size: 10 }, () => {
         game.drawerTab = active ? null : t.id;
       });
     });
@@ -1396,6 +1795,7 @@ export class DouyinCanvasRenderer {
     const stats = getStats(run);
 
     this.box(x, y, w, h, '#0e1322', '#22d3ee', 2);
+    this.addHit(x, y, w, h, () => {});
     this.btn(x + w - 36, y + 6, 30, 26, '✕', { bg: '#242c44', color: '#ffffff', size: 12 }, () => {
       game.drawerTab = null;
     });
@@ -1403,7 +1803,7 @@ export class DouyinCanvasRenderer {
     ctx.fillStyle = '#22d3ee';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`ATK ${stats.atk} · DEF ${stats.def} · SPD ${stats.spd} · 暴击${Math.round(stats.crit * 100)}% · 闪避${Math.round(stats.dodge * 100)}%`, x + 8, y + 19);
+    ctx.fillText(this.clipText(`ATK ${stats.atk} · DEF ${stats.def} · SPD ${stats.spd} · 暴击${Math.round(stats.crit * 100)}% · 闪避${Math.round(stats.dodge * 100)}%`, w - 48), x + 8, y + 19);
 
     const cy = y + 38;
     const ch = h - 44;
@@ -1413,6 +1813,33 @@ export class DouyinCanvasRenderer {
     ctx.clip();
 
     if (game.drawerTab === 'equipment') {
+      const origin = getOrigin(p.origin);
+      const heatDef = getHeatLevel(run.heat ?? 0);
+      const dm = getDailyModifier(run.dailyMod);
+      const totalEqH = 318;
+      const scroll = this.addScrollZone('drawerEquip', x, cy, w, ch, totalEqH - ch);
+
+      const cardY = cy - scroll;
+      this.box(x + 8, cardY, w - 16, 56, '#141b2e', '#2a3555', 1.5);
+      drawSpriteCentered(ctx, origin.spriteId, x + 28, cardY + 28, 1.85);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `900 11px ${FONT}`;
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillText(this.clipText(`🎭 ${origin.name}`, w - 164), x + 48, cardY + 14);
+      const heatCol = heatDef.level === 0 ? '#8a90a8' : heatDef.level <= 2 ? '#fbbf24' : '#ff6b6b';
+      this.box(x + w - 110, cardY + 5, 96, 17, '#1d2438', heatCol, 1);
+      ctx.font = `700 9px ${FONT}`;
+      ctx.fillStyle = heatCol;
+      ctx.textAlign = 'center';
+      ctx.fillText(`🔥 内卷 Lv.${heatDef.level}`, x + w - 62, cardY + 13.5);
+      ctx.textAlign = 'left';
+      ctx.font = `700 9px ${FONT}`;
+      ctx.fillStyle = '#b8c0d8';
+      ctx.fillText(this.clipText(`${origin.title} · ${heatDef.name}`, w - 64), x + 48, cardY + 30);
+      ctx.fillStyle = dm ? '#ffe14d' : '#7b849e';
+      ctx.fillText(this.clipText(dm ? `📅 每日词缀：${dm.emoji} ${dm.name} · ${dm.desc}` : '📅 当前模式：常规撞大运', w - 64), x + 48, cardY + 45);
+
       const slots: Array<{ id: EquipSlot; label: string }> = [
         { id: 'weapon', label: '武器' },
         { id: 'armor', label: '防具' },
@@ -1421,10 +1848,95 @@ export class DouyinCanvasRenderer {
       slots.forEach((sl, i) => {
         const inst = p.equipment[sl.id];
         const base = inst ? getItem(inst.baseId) : null;
-        this.drawEquipMiniCard(x + 8, cy + i * 74, w - 16, 68, sl.label, base?.name ?? '空槽位', inst);
+        this.drawEquipMiniCard(x + 8, cy + 62 + i * 70 - scroll, w - 16, 64, sl.label, base?.name ?? '空槽位', inst);
       });
-      this.btn(x + 8, cy + 230, (w - 22) / 2, 34, '🏠 保存回主页', { bg: '#1e2740', color: '#22d3ee', size: 12 }, () => game.goTitle());
-      this.btn(x + 14 + (w - 22) / 2, cy + 230, (w - 22) / 2, 34, '🪣 提桶跑路', { bg: '#3b1822', color: '#ff6b6b', size: 12 }, () => game.quitRun());
+      const btnY = cy + 276 - scroll;
+      const halfW = (w - 22) / 2;
+      this.clippedBtn(x + 8, btnY, halfW, 34, cy, ch, '🏠 保存回主页', { bg: '#1e2740', color: '#22d3ee', size: 12 }, () => game.goTitle());
+      this.clippedBtn(x + 14 + halfW, btnY, halfW, 34, cy, ch, '🪣 提桶跑路', { bg: '#3b1822', color: '#ff6b6b', size: 12 }, () => game.quitRun());
+    } else if (game.drawerTab === 'consumables') {
+      const headerH = 22;
+      ctx.font = `700 10px ${FONT}`;
+      ctx.fillStyle = '#b8c0d8';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`🎒 随身梗道具 (${p.consumables.length}/${CONSUMABLE_MAX}) · 可直接使用或非战斗半价变卖`, x + 8, cy + 4);
+
+      const ly = cy + headerH;
+      const lh = ch - headerH;
+      const rowH = 88;
+      const gap = 8;
+      const scroll = this.addScrollZone('drawerCons', x, ly, w, lh, p.consumables.length * (rowH + gap) - lh);
+      if (p.consumables.length === 0) {
+        ctx.font = `700 11px ${FONT}`;
+        ctx.fillStyle = '#6b7590';
+        ctx.textAlign = 'center';
+        ctx.fillText('暂无随身道具 · 黑市商店 / 奇遇 / 出身天赋均可获取', x + w / 2, ly + 40);
+      }
+      const inCombat = !!game.combat;
+      const locked = !!game.outro || run.phase === 'dead' || run.phase === 'victory' || (inCombat && game.combat?.phase !== 'running');
+      p.consumables.forEach((cid, i) => {
+        const cdef = getConsumable(cid);
+        if (!cdef) return;
+        const ry = ly + i * (rowH + gap) - scroll;
+        if (ry + rowH < ly || ry > ly + lh) return;
+        const sellPrice = Math.max(1, Math.round(cdef.price * 0.5));
+        this.box(x + 8, ry, w - 16, rowH, '#161e33', RARITY_COLORS[cdef.rarity], 1.5);
+        drawSpriteCentered(ctx, cdef.spriteId, x + 28, ry + 26, 2.2);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = `900 12px ${FONT}`;
+        ctx.fillStyle = RARITY_COLORS[cdef.rarity];
+        ctx.fillText(this.clipText(cdef.name, w - 126), x + 50, ry + 8);
+        ctx.font = `700 9px ${FONT}`;
+        ctx.textAlign = 'right';
+        ctx.fillStyle = cdef.usableInExplore ? '#4ade80' : '#fbbf24';
+        ctx.fillText(cdef.usableInExplore ? '探索/战斗可用' : '限战斗使用', x + w - 16, ry + 10);
+
+        const descLines = this.wrap(cdef.desc, w - 68, `700 10px ${FONT}`);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#d0d4e4';
+        descLines.slice(0, 2).forEach((l, li) => ctx.fillText(l, x + 50, ry + 26 + li * 13));
+
+        const halfW = Math.floor((w - 30) / 2);
+        const canTapUse = !locked;
+        const useLabel = locked ? '演出中锁定' : !inCombat && !cdef.usableInExplore ? '⚔ 限战中' : '✨ 立即使用';
+        this.clippedBtn(
+          x + 8,
+          ry + rowH - 30,
+          halfW,
+          24,
+          ly,
+          lh,
+          useLabel,
+          {
+            bg: !canTapUse ? '#1a2033' : !inCombat && !cdef.usableInExplore ? '#1b2236' : '#1e3a2f',
+            color: !canTapUse ? '#565e78' : !inCombat && !cdef.usableInExplore ? '#8a90a8' : '#4ade80',
+            disabled: !canTapUse,
+            size: 10,
+          },
+          () => {
+            const used = game.useConsumable(i);
+            if (used && game.combat) game.drawerTab = null;
+          },
+        );
+        this.clippedBtn(
+          x + 14 + halfW,
+          ry + rowH - 30,
+          w - 22 - halfW,
+          24,
+          ly,
+          lh,
+          inCombat ? '战时不可卖' : `💰 半价变卖 +${sellPrice}`,
+          {
+            bg: inCombat ? '#1a2033' : '#242c44',
+            color: inCombat ? '#565e78' : '#ffe14d',
+            disabled: inCombat,
+            size: 10,
+          },
+          () => game.discardConsumable(i),
+        );
+      });
     } else if (game.drawerTab === 'relics') {
       const rowH = 44;
       const scroll = this.addScrollZone('drawerRelics', x, cy, w, ch, p.relics.length * (rowH + 6) - ch);
@@ -1438,9 +1950,11 @@ export class DouyinCanvasRenderer {
         const it = getItem(id);
         if (!it) return;
         const ry = cy + i * (rowH + 6) - scroll;
+        if (ry + rowH < cy || ry > cy + ch) return;
         this.box(x + 8, ry, w - 16, rowH, '#161e33', RARITY_COLORS[it.rarity], 1);
         drawSpriteCentered(ctx, it.spriteId, x + 28, ry + rowH / 2, 2);
         ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
         ctx.font = `900 12px ${FONT}`;
         ctx.fillStyle = RARITY_COLORS[it.rarity];
         ctx.fillText(it.name, x + 50, ry + 14);
@@ -1449,22 +1963,84 @@ export class DouyinCanvasRenderer {
         ctx.fillText(this.clipText(it.desc, w - 64), x + 50, ry + 30);
       });
     } else if (game.drawerTab === 'synergy') {
-      const rowH = 54;
-      const scroll = this.addScrollZone('drawerSyn', x, cy, w, ch, SYNERGY_TAGS.length * (rowH + 6) - ch);
-      SYNERGY_TAGS.forEach((tag, i) => {
+      const active = activeCombos(stats);
+      const comboHdrH = 26;
+      const comboRowH = 48;
+      const comboGap = 5;
+      const synHdrH = 24;
+      const synRowH = 54;
+      const synGap = 6;
+      const totalH =
+        comboHdrH +
+        COMBO_SYNERGIES.length * (comboRowH + comboGap) +
+        6 +
+        synHdrH +
+        SYNERGY_TAGS.length * (synRowH + synGap);
+      const scroll = this.addScrollZone('drawerSyn', x, cy, w, ch, totalH - ch);
+
+      // 1. 双羁绊共鸣头部 + 全部 6 种共鸣
+      const chY = cy - scroll;
+      if (chY + comboHdrH >= cy && chY <= cy + ch) {
+        this.box(x + 8, chY, w - 16, 22, active.length > 0 ? '#261f3b' : '#141a2b', active.length > 0 ? '#ffe14d' : '#2a3555', 1);
+        ctx.font = `900 11px ${FONT}`;
+        ctx.fillStyle = active.length > 0 ? '#ffe14d' : '#8a90a8';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const activeTxt = active.length > 0 ? active.map((c) => `${c.emoji}${c.name}`).join(' · ') : '任二羁绊均达 ≥2 件同时激活';
+        ctx.fillText(this.clipText(`✨ 双羁绊共鸣 (${active.length}/${COMBO_SYNERGIES.length})：${activeTxt}`, w - 28), x + 14, chY + 11);
+      }
+
+      let cursorY = cy + comboHdrH;
+      COMBO_SYNERGIES.forEach((combo) => {
+        const ry = cursorY - scroll;
+        cursorY += comboRowH + comboGap;
+        if (ry + comboRowH < cy || ry > cy + ch) return;
+        const isOn = stats.combos.includes(combo.id);
+        this.box(x + 8, ry, w - 16, comboRowH, isOn ? '#1a233d' : '#121829', isOn ? combo.color : '#222b44', isOn ? 2 : 1);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = `900 11px ${FONT}`;
+        ctx.fillStyle = isOn ? combo.color : '#8a90a8';
+        const pairTitle = `${SYNERGY_INFO[combo.pair[0]].name}+${SYNERGY_INFO[combo.pair[1]].name}`;
+        ctx.fillText(this.clipText(`${combo.emoji} ${combo.name}（${pairTitle}）`, w - 82), x + 14, ry + 6);
+        ctx.textAlign = 'right';
+        ctx.font = `900 9px ${FONT}`;
+        ctx.fillStyle = isOn ? '#4ade80' : '#5e6680';
+        ctx.fillText(isOn ? '✓ 共鸣中' : '未激活', x + w - 14, ry + 7);
+        const lines = this.wrap(combo.desc, w - 32, `700 9px ${FONT}`);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = isOn ? '#e8eaf2' : '#6b7590';
+        lines.slice(0, 2).forEach((l, li) => ctx.fillText(l, x + 14, ry + 22 + li * 12));
+      });
+
+      cursorY += 6;
+      const shY = cursorY - scroll;
+      if (shY + synHdrH >= cy && shY <= cy + ch) {
+        ctx.font = `900 11px ${FONT}`;
+        ctx.fillStyle = '#22d3ee';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🔗 六大基础羁绊（2 件 / 3 件激活）', x + 10, shY + 12);
+      }
+      cursorY += synHdrH;
+
+      SYNERGY_TAGS.forEach((tag) => {
         const info = SYNERGY_INFO[tag];
         const s = stats.synergies[tag];
-        const ry = cy + i * (rowH + 6) - scroll;
-        this.box(x + 8, ry, w - 16, rowH, '#161e33', s.tier >= 1 ? info.color : '#2a3555', 2);
+        const ry = cursorY - scroll;
+        cursorY += synRowH + synGap;
+        if (ry + synRowH < cy || ry > cy + ch) return;
+        this.box(x + 8, ry, w - 16, synRowH, '#161e33', s.tier >= 1 ? info.color : '#2a3555', 2);
         ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
         ctx.font = `900 12px ${FONT}`;
         ctx.fillStyle = info.color;
-        ctx.fillText(`${info.emoji} ${info.name}  (${s.count}/3)`, x + 16, ry + 15);
+        ctx.fillText(`${info.emoji} ${info.name}  (${s.count}/3)`, x + 16, ry + 6);
         ctx.font = `700 10px ${FONT}`;
         ctx.fillStyle = s.tier >= 1 ? '#e8eaf2' : '#6b7590';
-        ctx.fillText(this.clipText(`(2) ${info.tier2}`, w - 32), x + 16, ry + 31);
+        ctx.fillText(this.clipText(`(2) ${info.tier2}`, w - 32), x + 16, ry + 22);
         ctx.fillStyle = s.tier >= 2 ? '#ffe14d' : '#6b7590';
-        ctx.fillText(this.clipText(`(3) ${info.tier3}`, w - 32), x + 16, ry + 45);
+        ctx.fillText(this.clipText(`(3) ${info.tier3}`, w - 32), x + 16, ry + 37);
       });
     } else if (game.drawerTab === 'companion') {
       const comp = getCompanion(p.companion);
@@ -1503,6 +2079,7 @@ export class DouyinCanvasRenderer {
 
     ctx.fillStyle = 'rgba(5,6,10,0.9)';
     ctx.fillRect(0, 0, w, h);
+    this.addHit(0, 0, w, h, () => {});
     this.box(mx, my, mw, mh, '#121828', '#ff6ec7', 3);
     this.outlined('✨ 首次通关奇遇 · 永久解锁跟班！', w / 2, my + 24, '#ffe14d', 15);
     drawSpriteCentered(ctx, 'cp_dog', w / 2, my + 78, 4);
@@ -1537,6 +2114,7 @@ export class DouyinCanvasRenderer {
 
     ctx.fillStyle = 'rgba(5,6,10,0.9)';
     ctx.fillRect(0, 0, w, h);
+    this.addHit(0, 0, w, h, () => {});
     this.box(mx, my, mw, mh, '#121828', '#ffe14d', 3);
     this.btn(mx + mw - 34, my + 8, 26, 26, '✕', { bg: '#242c44', color: '#ffffff', size: 12 }, () => {
       game.showSidebarModal = false;
@@ -1572,6 +2150,92 @@ export class DouyinCanvasRenderer {
     }
   }
 
+  // ------------------------------------------------------------------ 4.8 出身选择弹窗（6 选 1）
+  private drawOriginModal(): void {
+    const { ctx, metrics, game } = this;
+    const { width: w, height: h, safeTop, safeBottom } = metrics;
+    const meta = game.meta;
+    const mx = 12;
+    const my = safeTop + 14;
+    const mw = w - 24;
+    const mh = h - safeTop - safeBottom - 28;
+
+    ctx.fillStyle = 'rgba(5,6,10,0.92)';
+    ctx.fillRect(0, 0, w, h);
+    this.addHit(0, 0, w, h, () => {
+      this.showOriginModal = false;
+    });
+    this.box(mx, my, mw, mh, '#0e1322', '#22d3ee', 2);
+    this.addHit(mx, my, mw, mh, () => {});
+
+    this.outlined(`🎭 选择开局出身（${ORIGINS.length} 选 1）`, mx + 12, my + 22, '#22d3ee', 14, 'left');
+    this.btn(mx + mw - 36, my + 8, 28, 28, '✕', { bg: '#242c44', color: '#ffffff', size: 12 }, () => {
+      this.showOriginModal = false;
+    });
+
+    const cy = my + 44;
+    const ch = mh - 52;
+    const rowH = 90;
+    const gap = 7;
+    const scroll = this.addScrollZone('originList', mx, cy, mw, ch, ORIGINS.length * (rowH + gap) - ch);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mx + 4, cy, mw - 8, ch);
+    ctx.clip();
+
+    ORIGINS.forEach((o, i) => {
+      const ry = cy + i * (rowH + gap) - scroll;
+      if (ry + rowH < cy || ry > cy + ch) return;
+      const unlocked = isOriginUnlocked(o.id, meta);
+      const selected = meta.selectedOrigin === o.id;
+      const borderCol = selected ? '#22d3ee' : unlocked ? '#2e3b5e' : '#f59e0b';
+      const bgCol = selected ? '#162840' : unlocked ? '#131929' : '#1d141a';
+
+      this.box(mx + 8, ry, mw - 16, rowH, bgCol, borderCol, selected || !unlocked ? 2 : 1.5);
+      drawSpriteCentered(ctx, o.spriteId, mx + 30, ry + 32, 2, { alpha: unlocked ? 1 : 0.6 });
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.font = `900 12px ${FONT}`;
+      ctx.fillStyle = selected ? '#22d3ee' : unlocked ? '#ffffff' : '#fbbf24';
+      ctx.fillText(this.clipText(o.name, mw - 134), mx + 52, ry + 8);
+
+      ctx.font = `700 9px ${FONT}`;
+      ctx.fillStyle = '#8a90a8';
+      ctx.fillText(this.clipText(o.title, mw - 134), mx + 52, ry + 23);
+
+      // 右上状态角标（未解锁高亮提示）
+      const badgeW = 62;
+      const badgeBg = selected ? '#22d3ee' : unlocked ? '#1e2740' : '#4a2511';
+      const badgeCol = selected ? '#0d0d14' : unlocked ? '#4ade80' : '#fbbf24';
+      this.box(mx + mw - badgeW - 14, ry + 7, badgeW, 18, badgeBg, unlocked ? '#0d0d14' : '#f59e0b', 1);
+      ctx.font = `900 9px ${FONT}`;
+      ctx.fillStyle = badgeCol;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(selected ? '✓ 已选' : unlocked ? '点击选择' : '🔒 未解锁', mx + mw - badgeW / 2 - 14, ry + 16);
+
+      const descLines = this.wrap(o.desc, mw - 70, `700 9.5px ${FONT}`);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = unlocked ? '#d0d4e4' : '#9aa3bd';
+      descLines.slice(0, 2).forEach((l, li) => ctx.fillText(l, mx + 52, ry + 38 + li * 13));
+
+      ctx.font = `700 9px ${FONT}`;
+      ctx.fillStyle = unlocked ? '#6b7590' : '#fbbf24';
+      ctx.fillText(this.clipText(unlocked ? o.memeQuote : `🔒 解锁条件：${o.unlockHint}`, mw - 70), mx + 52, ry + 68);
+
+      this.addClippedHit(mx + 8, ry, mw - 16, rowH, cy, ch, () => {
+        if (game.selectOrigin(o.id)) {
+          this.showOriginModal = false;
+        }
+      });
+    });
+
+    ctx.restore();
+  }
+
   // ------------------------------------------------------------------ 5. 结算战报卡
   private drawSummaryCard(): void {
     const { ctx, metrics, game } = this;
@@ -1580,6 +2244,10 @@ export class DouyinCanvasRenderer {
     const won = run.phase === 'victory';
     const ep = generateEpitaph(run);
     const world = getWorld(run.worldId);
+    const origin = getOrigin(run.player.origin);
+    const heatDef = getHeatLevel(run.heat ?? 0);
+    const dm = getDailyModifier(run.dailyMod);
+
     const mx = 14;
     const my = safeTop + 14;
     const mw = w - 28;
@@ -1587,52 +2255,156 @@ export class DouyinCanvasRenderer {
 
     ctx.fillStyle = 'rgba(5,6,10,0.88)';
     ctx.fillRect(0, 0, w, h);
+    this.addHit(0, 0, w, h, () => {});
     this.box(mx, my, mw, mh, '#111726', won ? '#ffe14d' : '#ff4d4f', 3);
 
-    this.outlined('撞大运战报 · LUCKY REPORT', w / 2, my + 20, '#22d3ee', 12);
-    drawSpriteCentered(ctx, won ? world.bossId : 'emo_dead', w / 2, my + 68, 3.5);
-    this.outlined(ep.title, w / 2, my + 114, won ? '#ffe14d' : '#ff4d4f', 18);
+    this.outlined('撞大运战报 · LUCKY REPORT', w / 2, my + 16, '#22d3ee', 12);
 
-    const detailLines = this.wrap(ep.detail, mw - 28, `700 11px ${FONT}`);
-    ctx.font = `700 11px ${FONT}`;
+    // 出身 / 内卷等级 / 每日挑战标签条
+    const tags: Array<{ text: string; color: string; bg: string }> = [
+      { text: `🎭 ${origin.name}`, color: '#22d3ee', bg: '#16243d' },
+      { text: `🔥 内卷 Lv.${heatDef.level}`, color: heatDef.level > 0 ? '#fb923c' : '#9aa3bd', bg: heatDef.level > 0 ? '#2b1920' : '#181f30' },
+    ];
+    if (run.dailyDate && dm) {
+      tags.push({ text: `📅 ${dm.emoji}${dm.name}`, color: '#ffe14d', bg: '#2b2412' });
+    }
+    ctx.font = `900 9px ${FONT}`;
+    const tagGap = 5;
+    const tagPad = 12;
+    const tagWidths = tags.map((t) => Math.min(Math.floor((mw - 24) / tags.length), Math.ceil(ctx.measureText(t.text).width + tagPad)));
+    const totalTagW = tagWidths.reduce((a, b) => a + b, 0) + tagGap * (tags.length - 1);
+    let tx = Math.round(w / 2 - totalTagW / 2);
+    const ty = my + 29;
+    tags.forEach((t, idx) => {
+      const tw = tagWidths[idx];
+      this.box(tx, ty, tw, 18, t.bg, t.color, 1);
+      ctx.font = `900 9px ${FONT}`;
+      ctx.fillStyle = t.color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.clipText(t.text, tw - 6), tx + tw / 2, ty + 9);
+      tx += tw + tagGap;
+    });
+
+    drawSpriteCentered(ctx, won ? world.bossId : 'emo_dead', w / 2, my + 78, 3);
+    this.outlined(this.clipText(ep.title, mw - 20), w / 2, my + 114, won ? '#ffe14d' : '#ff4d4f', 16);
+
+    const detailLines = this.wrap(ep.detail, mw - 28, `700 10.5px ${FONT}`).slice(0, 3);
+    ctx.font = `700 10.5px ${FONT}`;
     ctx.fillStyle = '#b8c0d8';
     ctx.textAlign = 'center';
-    detailLines.slice(0, 3).forEach((l, i) => ctx.fillText(l, w / 2, my + 138 + i * 16));
+    ctx.textBaseline = 'top';
+    detailLines.forEach((l, i) => ctx.fillText(l, w / 2, my + 130 + i * 14));
 
-    // 数据格
-    const sy = my + 194;
+    const sy = my + 130 + detailLines.length * 14 + 10;
     const p = run.player;
-    ctx.font = `900 12px ${FONT}`;
+    ctx.font = `900 11px ${FONT}`;
     ctx.fillStyle = '#e8eaf2';
-    ctx.fillText(`第 ${run.floor} 层  ·  击杀 ${p.kills}  ·  奇遇 ${p.eventsTriggered}  ·  总伤害 ${p.damageDealt}`, w / 2, sy);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.clipText(`第 ${run.floor} 层 · 击杀 ${p.kills} · 奇遇 ${p.eventsTriggered} · 总伤害 ${p.damageDealt}`, mw - 16), w / 2, sy);
+
+    const by = my + mh - 54;
+    const contentTop = sy + 14;
+    const availH = Math.max(80, by - 8 - contentTop);
+    const hasNewAch = run.newAchievements.length > 0;
+    const chains = completedChains(run);
 
     // 梗能量明细
+    let nextY = contentTop;
     if (run.settlement) {
-      const boxY = sy + 20;
-      const boxH = Math.min(130, mh - 280);
-      this.box(mx + 12, boxY, mw - 24, boxH, '#090c14', '#2a3555', 2);
-      ctx.font = `700 11px ${FONT}`;
-      run.settlement.lines.slice(0, 5).forEach((l, i) => {
+      const achReserve = hasNewAch ? Math.min(160, Math.max(88, Math.floor(availH * 0.45))) : chains.length > 0 ? 34 : 0;
+      const boxH = Math.min(Math.max(84, 34 + run.settlement.lines.length * 16), Math.max(76, availH - achReserve - (achReserve > 0 ? 6 : 0)));
+      this.box(mx + 12, nextY, mw - 24, boxH, '#090c14', '#2a3555', 2);
+
+      const listY = nextY + 6;
+      const listH = boxH - 30;
+      const lineH = 16;
+      const scroll = this.addScrollZone('summaryPoints', mx + 12, listY, mw - 24, listH, run.settlement.lines.length * lineH - listH);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mx + 14, listY, mw - 28, listH);
+      ctx.clip();
+      ctx.font = `700 10.5px ${FONT}`;
+      ctx.textBaseline = 'top';
+      run.settlement.lines.forEach((l, i) => {
+        const ly = listY + i * lineH - scroll;
+        if (ly + lineH < listY || ly > listY + listH) return;
         ctx.textAlign = 'left';
         ctx.fillStyle = '#c8cde0';
-        ctx.fillText(l.label, mx + 20, boxY + 14 + i * 17);
+        ctx.fillText(this.clipText(l.label, mw - 90), mx + 20, ly);
         ctx.textAlign = 'right';
         ctx.fillStyle = '#ffe14d';
-        ctx.fillText(`+${l.value}`, mx + mw - 20, boxY + 14 + i * 17);
+        ctx.fillText(`+${l.value}`, mx + mw - 20, ly);
       });
-      this.outlined(`获得梗能量 +${run.settlement.total}（余额 ${game.meta.memePoints}）`, w / 2, boxY + boxH - 16, '#ffe14d', 13);
+      ctx.restore();
+
+      this.outlined(`获得梗能量 +${run.settlement.total}（余额 ${game.meta.memePoints}）`, w / 2, nextY + boxH - 13, '#ffe14d', 12);
+      nextY += boxH + 6;
     }
 
-    const by = my + mh - 56;
+    // 新解锁成就列表
+    if (hasNewAch && by - 8 - nextY >= 56) {
+      const achH = by - 8 - nextY;
+      const achDefs = run.newAchievements.map((id) => getAchievement(id)).filter((a): a is NonNullable<typeof a> => !!a);
+      const achPts = achDefs.reduce((s, a) => s + a.rewardPoints, 0);
+      this.box(mx + 12, nextY, mw - 24, achH, '#151e32', '#ffe14d', 2);
+
+      ctx.font = `900 11px ${FONT}`;
+      ctx.fillStyle = '#ffe14d';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.clipText(`🏆 新解锁成就 (${achDefs.length}) · 额外奖励 +⚡${achPts}`, mw - 36), mx + 20, nextY + 13);
+
+      const listY = nextY + 24;
+      const listH = achH - 28;
+      const rowH = 34;
+      const gap = 4;
+      const scroll = this.addScrollZone('summaryAch', mx + 12, listY, mw - 24, listH, achDefs.length * (rowH + gap) - listH);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mx + 14, listY, mw - 28, listH);
+      ctx.clip();
+      achDefs.forEach((a, i) => {
+        const ry = listY + i * (rowH + gap) - scroll;
+        if (ry + rowH < listY || ry > listY + listH) return;
+        this.box(mx + 18, ry, mw - 36, rowH, '#0e1424', '#4ade80', 1);
+        drawSpriteCentered(ctx, a.spriteId, mx + 34, ry + rowH / 2, 1.5);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = `900 10.5px ${FONT}`;
+        ctx.fillStyle = '#ffe14d';
+        ctx.fillText(this.clipText(a.title, mw - 120), mx + 50, ry + 4);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#4ade80';
+        ctx.fillText(`+⚡${a.rewardPoints}`, mx + mw - 24, ry + 4);
+        ctx.textAlign = 'left';
+        ctx.font = `700 9px ${FONT}`;
+        ctx.fillStyle = '#b8c0d8';
+        ctx.fillText(this.clipText(a.desc, mw - 78), mx + 50, ry + 19);
+      });
+      ctx.restore();
+    } else if (chains.length > 0 && by - 8 - nextY >= 24) {
+      const chH = Math.min(34, by - 8 - nextY);
+      this.box(mx + 12, nextY, mw - 24, chH, '#0d1322', '#2a3555', 1);
+      ctx.font = `700 9.5px ${FONT}`;
+      ctx.fillStyle = '#a78bfa';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.clipText(`剧情线：${chains.join(' · ')}`, mw - 34), w / 2, nextY + chH / 2);
+    }
+
     const bw = Math.floor((mw - 28) / 3);
-    this.btn(mx + 8, by, bw, 46, '🚚 再撞一次', { bg: '#ff6ec7', color: '#0d0d14', size: 12 }, () => game.startIntro('random'));
-    this.btn(mx + 14 + bw, by, bw, 46, '✨ 局外加点', { bg: '#1e2740', color: '#22d3ee', size: 12 }, () => {
+    this.btn(mx + 8, by, bw, 44, '🚚 再撞一次', { bg: '#ff6ec7', color: '#0d0d14', size: 12 }, () => game.startIntro('random'));
+    this.btn(mx + 14 + bw, by, bw, 44, '✨ 局外加点', { bg: '#1e2740', color: '#22d3ee', size: 12 }, () => {
+      this.scrolls['talents'] = 0;
       game.metaTab = 'talents';
     });
-    this.btn(mx + 20 + bw * 2, by, bw, 46, '🏠 换个位面', { bg: '#1e2740', color: '#c8cde0', size: 12 }, () => game.goTitle());
+    this.btn(mx + 20 + bw * 2, by, bw, 44, '🏠 换个位面', { bg: '#1e2740', color: '#c8cde0', size: 12 }, () => game.goTitle());
   }
 
-  // ------------------------------------------------------------------ 6. 天赋树 / 图鉴弹窗
+  // ------------------------------------------------------------------ 6. 天赋树 / 图鉴 / 成就弹窗
   private drawMetaModal(): void {
     const { ctx, metrics, game } = this;
     const { width: w, height: h, safeTop, safeBottom } = metrics;
@@ -1644,52 +2416,74 @@ export class DouyinCanvasRenderer {
 
     ctx.fillStyle = 'rgba(5,6,10,0.92)';
     ctx.fillRect(0, 0, w, h);
+    this.addHit(0, 0, w, h, () => {});
     this.box(mx, my, mw, mh, '#0e1322', '#22d3ee', 2);
 
-    // 头部标签
-    this.btn(mx + 8, my + 8, 92, 32, '✨ 天赋树', { bg: game.metaTab === 'talents' ? '#22d3ee' : '#1b2236', color: game.metaTab === 'talents' ? '#0d0d14' : '#c8cde0', size: 12 }, () => {
+    // 头部 3 个主标签：天赋树 / 图鉴 / 成就
+    this.btn(mx + 8, my + 8, 76, 30, '✨ 天赋树', { bg: game.metaTab === 'talents' ? '#22d3ee' : '#1b2236', color: game.metaTab === 'talents' ? '#0d0d14' : '#c8cde0', size: 11 }, () => {
+      this.scrolls['talents'] = 0;
       game.metaTab = 'talents';
     });
-    this.btn(mx + 106, my + 8, 92, 32, '📖 图鉴', { bg: game.metaTab === 'codex' ? '#ffe14d' : '#1b2236', color: game.metaTab === 'codex' ? '#0d0d14' : '#c8cde0', size: 12 }, () => {
+    this.btn(mx + 88, my + 8, 66, 30, '📖 图鉴', { bg: game.metaTab === 'codex' ? '#ffe14d' : '#1b2236', color: game.metaTab === 'codex' ? '#0d0d14' : '#c8cde0', size: 11 }, () => {
+      this.scrolls['codexList'] = 0;
       game.metaTab = 'codex';
     });
-    ctx.font = `900 12px ${FONT}`;
+    this.btn(mx + 158, my + 8, 76, 30, '🏆 成就', { bg: game.metaTab === 'achievements' ? '#4ade80' : '#1b2236', color: game.metaTab === 'achievements' ? '#0d0d14' : '#c8cde0', size: 11 }, () => {
+      this.scrolls['achievements'] = 0;
+      game.metaTab = 'achievements';
+    });
+    ctx.font = `900 11px ${FONT}`;
     ctx.fillStyle = '#ffe14d';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`⚡${meta.memePoints}`, mx + mw - 46, my + 24);
-    this.btn(mx + mw - 38, my + 8, 30, 32, '✕', { bg: '#242c44', color: '#ffffff', size: 13 }, () => {
+    ctx.fillText(`⚡${meta.memePoints}`, mx + mw - 42, my + 23);
+    this.btn(mx + mw - 36, my + 8, 28, 30, '✕', { bg: '#242c44', color: '#ffffff', size: 12 }, () => {
       game.metaTab = null;
     });
 
-    const cy = my + 48;
-    const ch = mh - 56;
+    const cy = my + 46;
+    const ch = mh - 54;
     ctx.save();
     ctx.beginPath();
     ctx.rect(mx + 4, cy, mw - 8, ch);
     ctx.clip();
 
     if (game.metaTab === 'talents') {
-      const rowH = 82;
-      const scroll = this.addScrollZone('talents', mx, cy, mw, ch, TALENTS.length * (rowH + 8) - ch);
+      const totalLv = TALENTS.reduce((sum, t) => sum + talentLevel(meta.talents, t.id), 0);
+      ctx.font = `700 10px ${FONT}`;
+      ctx.fillStyle = '#22d3ee';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`✨ 全部 ${TALENTS.length} 项天赋 · 已强化 ${totalLv}/${TOTAL_TALENT_LEVELS} 级（上下滑动）`, mx + 10, cy + 10);
+
+      const ly = cy + 22;
+      const lh = ch - 22;
+      const rowH = 84;
+      const gap = 8;
+      const scroll = this.addScrollZone('talents', mx, ly, mw, lh, TALENTS.length * (rowH + gap) - lh);
       TALENTS.forEach((t, i) => {
         const lv = talentLevel(meta.talents, t.id);
         const cost = talentUpgradeCost(t.id, meta.talents);
-        const ry = cy + i * (rowH + 8) - scroll;
-        this.box(mx + 8, ry, mw - 16, rowH, '#151c2e', '#2a3555', 2);
+        const ry = ly + i * (rowH + gap) - scroll;
+        if (ry + rowH < ly || ry > ly + lh) return;
+        this.box(mx + 8, ry, mw - 16, rowH, '#151c2e', lv >= t.maxLevel ? '#fbbf24' : '#2a3555', 2);
         drawSpriteCentered(ctx, t.spriteId, mx + 34, ry + 32, 2.5);
         ctx.textAlign = 'left';
-        ctx.font = `900 13px ${FONT}`;
+        ctx.textBaseline = 'middle';
+        ctx.font = `900 12px ${FONT}`;
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(`${t.name}  Lv.${lv}/${t.maxLevel}`, mx + 60, ry + 18);
+        ctx.fillText(`${t.name}  Lv.${lv}/${t.maxLevel}`, mx + 60, ry + 17);
         ctx.font = `700 10px ${FONT}`;
         ctx.fillStyle = '#b8c0d8';
-        ctx.fillText(this.clipText(t.desc, mw - 80), mx + 60, ry + 36);
-        this.btn(
+        const subDesc = lv > 0 ? `${t.desc} · 当前${t.effectDesc(lv)}` : t.desc;
+        ctx.fillText(this.clipText(subDesc, mw - 78), mx + 60, ry + 35);
+        this.clippedBtn(
           mx + 60,
-          ry + 48,
+          ry + 49,
           mw - 76,
           26,
+          ly,
+          lh,
           cost === null ? '★ 已满级' : `升级 · ⚡${cost}`,
           {
             bg: cost === null ? '#1a2033' : meta.memePoints >= cost ? '#ffe14d' : '#1a2033',
@@ -1699,6 +2493,48 @@ export class DouyinCanvasRenderer {
           },
           () => game.upgradeTalent(t.id),
         );
+      });
+    } else if (game.metaTab === 'achievements') {
+      const unlockedSet = new Set(meta.achievements);
+      const earnedPts = ACHIEVEMENTS.filter((a) => unlockedSet.has(a.id)).reduce((s, a) => s + a.rewardPoints, 0);
+      const totalPts = ACHIEVEMENTS.reduce((s, a) => s + a.rewardPoints, 0);
+
+      ctx.font = `900 10px ${FONT}`;
+      ctx.fillStyle = '#4ade80';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🏆 成就进度 ${meta.achievements.length}/${ACHIEVEMENTS.length} · 已领⚡${earnedPts}/${totalPts}`, mx + 10, cy + 10);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#8a90a8';
+      ctx.fillText(`图鉴${totalCodexCount(meta)}`, mx + mw - 10, cy + 10);
+
+      const ly = cy + 24;
+      const lh = ch - 24;
+      const rowH = 56;
+      const gap = 6;
+      const scroll = this.addScrollZone('achievements', mx, ly, mw, lh, ACHIEVEMENTS.length * (rowH + gap) - lh);
+      ACHIEVEMENTS.forEach((a, i) => {
+        const ry = ly + i * (rowH + gap) - scroll;
+        if (ry + rowH < ly || ry > ly + lh) return;
+        const unlocked = unlockedSet.has(a.id);
+        this.box(mx + 8, ry, mw - 16, rowH, unlocked ? '#162238' : '#111624', unlocked ? '#ffe14d' : '#26304a', unlocked ? 1.5 : 1);
+        drawSpriteCentered(ctx, a.spriteId, mx + 28, ry + rowH / 2, 2, { alpha: unlocked ? 1 : 0.35 });
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = `900 11.5px ${FONT}`;
+        ctx.fillStyle = unlocked ? '#ffe14d' : '#9aa3bd';
+        ctx.fillText(this.clipText(a.title, mw - 150), mx + 48, ry + 8);
+
+        ctx.textAlign = 'right';
+        ctx.font = `900 9.5px ${FONT}`;
+        ctx.fillStyle = unlocked ? '#4ade80' : '#6b7590';
+        ctx.fillText(unlocked ? `✓ 已解锁 +⚡${a.rewardPoints}` : `🔒 奖⚡${a.rewardPoints}`, mx + mw - 16, ry + 9);
+
+        const descLines = this.wrap(a.desc, mw - 66, `700 9.5px ${FONT}`);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = unlocked ? '#d0d4e4' : '#6b7590';
+        descLines.slice(0, 2).forEach((l, li) => ctx.fillText(l, mx + 48, ry + 26 + li * 13));
       });
     } else {
       // 图鉴 4 个子标签
@@ -1713,11 +2549,26 @@ export class DouyinCanvasRenderer {
         const active = game.codexTab === tb.id;
         this.btn(mx + 8 + i * (bw + 4), cy, bw, 28, tb.label, { bg: active ? '#ffe14d' : '#1b2236', color: active ? '#0d0d14' : '#c8cde0', size: 9 }, () => {
           game.codexTab = tb.id;
+          this.scrolls['codexList'] = 0;
         });
       });
 
-      const ly = cy + 34;
-      const lh = ch - 34;
+      const subTitle =
+        game.codexTab === 'items'
+          ? `梗装备与遗物（共 ${ALL_ITEMS.length} 件 · 已收录 ${meta.codex.items.length}）`
+          : game.codexTab === 'endings'
+            ? `三十大结局图鉴（${ALL_ENDINGS.length} 结局：10 常规 + 20 隐藏 · 已解锁 ${meta.codex.endings.length}）`
+            : game.codexTab === 'companions'
+              ? `搞笑跟班图鉴（共 ${ALL_COMPANIONS.length} 名 · 已招募 ${meta.codex.companions.length}）`
+              : `抽象死因图鉴（共 ${ALL_DEATHS.length} 种 · 已解锁 ${meta.codex.deaths.length}）`;
+      ctx.font = `700 9.5px ${FONT}`;
+      ctx.fillStyle = '#8a90a8';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.clipText(subTitle, mw - 20), mx + 10, cy + 39);
+
+      const ly = cy + 49;
+      const lh = ch - 49;
       const entries = this.codexEntries(meta);
       const rowH = 38;
       const scroll = this.addScrollZone('codexList', mx, ly, mw, lh, entries.length * (rowH + 4) - lh);
@@ -1726,12 +2577,13 @@ export class DouyinCanvasRenderer {
         if (ry + rowH < ly || ry > ly + lh) return;
         this.box(mx + 8, ry, mw - 16, rowH, '#151c2e', en.unlocked ? '#2a3555' : '#141826', 1);
         ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
         ctx.font = `900 11px ${FONT}`;
         ctx.fillStyle = en.unlocked ? '#ffe14d' : '#5e6680';
-        ctx.fillText(this.clipText(en.unlocked ? en.title : '？？？', mw - 32), mx + 16, ry + 13);
+        ctx.fillText(this.clipText(en.unlocked ? en.title : '？？？', mw - 32), mx + 16, ry + 5);
         ctx.font = `700 10px ${FONT}`;
         ctx.fillStyle = en.unlocked ? '#b8c0d8' : '#4a5168';
-        ctx.fillText(this.clipText(en.unlocked ? en.sub : en.lockedHint, mw - 32), mx + 16, ry + 28);
+        ctx.fillText(this.clipText(en.unlocked ? en.sub : en.lockedHint, mw - 32), mx + 16, ry + 20);
       });
     }
     ctx.restore();

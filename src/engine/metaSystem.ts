@@ -2,15 +2,168 @@
 // 局外系统：天赋加成、梗能量结算、图鉴记录、抽象死因 / 结局生成、跨局记忆（纯 TS）
 // =============================================================================
 
-import type { EndingKind, ItemGrant, MetaState, PointsLine, RunMemory, RunState, Settlement, StatBonus, TalentState, WorldId } from './types';
+import type {
+  AchievementDef,
+  ConsumableId,
+  EndingKind,
+  ItemGrant,
+  MetaState,
+  OriginId,
+  PointsLine,
+  RunMemory,
+  RunState,
+  Settlement,
+  StatBonus,
+  TalentState,
+  WorldId,
+} from './types';
+import { getHeatLevel } from './config';
 import { TALENT_MAP, TALENTS } from '../data/talents';
 import { ALL_ITEMS, RELIC_ITEMS, getItem } from '../data/items';
 import { ALL_EVENTS, CODEX_EVENT_IDS as EVENT_IDS } from '../data/events';
 import { ALL_ENEMIES, getEnemy } from '../data/enemies';
 import { ALL_COMPANIONS } from '../data/companions';
 import { CHAOS_DEATHS } from '../data/chaosMemePack';
-import { ALL_ENDINGS, WORLDS, WORLD_IDS, endingInfo, getWorld } from '../data/worlds';
+import { ALL_ENDINGS, WORLD_IDS, endingInfo, getWorld } from '../data/worlds';
+import { checkAchievements } from '../data/achievements';
+import { rollRandomConsumable } from '../data/consumables';
 import { rarityRank } from './loot';
+
+// ---------------------------------------------------------------------------
+// 默认局外存档 & v1/v2 → v3 安全合并迁移（供 Web store / 抖音控制器共用）
+// ---------------------------------------------------------------------------
+
+const EMPTY_CODEX = { items: [], events: [], deaths: [], enemies: [], endings: [], companions: [] };
+
+export const DEFAULT_META: MetaState = {
+  memePoints: 0,
+  talents: {},
+  codex: { ...EMPTY_CODEX },
+  runs: 0,
+  wins: 0,
+  bestFloor: 0,
+  totalKills: 0,
+  visitedWorlds: [],
+  clearedWorlds: [],
+  lastRunMemory: null,
+  chaosMode: true,
+  starterCompanionUnlocked: false,
+  achievements: [],
+  selectedOrigin: 'worker',
+  selectedHeat: 0,
+  maxHeatCleared: 0,
+  dailyCompletedDate: null,
+  totalGoldSpent: 0,
+  maxSingleHit: 0,
+};
+
+const VALID_ORIGINS: ReadonlySet<string> = new Set<OriginId>([
+  'worker',
+  'gambler',
+  'cultivator',
+  'streamer',
+  'hacker',
+  'boss_heir',
+]);
+
+/** 将任意旧版 / 残缺存档安全归一化为完整的 v3.0 MetaState */
+export function normalizeMeta(raw: Partial<MetaState> | null | undefined): MetaState {
+  if (!raw) {
+    return {
+      ...DEFAULT_META,
+      talents: {},
+      visitedWorlds: [],
+      clearedWorlds: [],
+      achievements: [],
+      codex: { items: [], events: [], deaths: [], enemies: [], endings: [], companions: [] },
+    };
+  }
+  const codex = raw.codex ?? ({} as Partial<MetaState['codex']>);
+  const legacyWorlds: WorldId[] = (raw.runs ?? 0) > 0 ? ['world_corp'] : [];
+  const selectedOrigin: OriginId =
+    raw.selectedOrigin && VALID_ORIGINS.has(raw.selectedOrigin) ? raw.selectedOrigin : 'worker';
+  const selectedHeat = Math.max(0, Math.min(5, Math.floor(raw.selectedHeat ?? 0)));
+  return {
+    ...DEFAULT_META,
+    ...raw,
+    talents: { ...(raw.talents ?? {}) },
+    visitedWorlds: Array.isArray(raw.visitedWorlds) ? [...raw.visitedWorlds] : legacyWorlds,
+    clearedWorlds: Array.isArray(raw.clearedWorlds)
+      ? [...raw.clearedWorlds]
+      : (raw.wins ?? 0) > 0
+        ? ['world_corp']
+        : [],
+    lastRunMemory: raw.lastRunMemory ?? null,
+    chaosMode: raw.chaosMode ?? true,
+    starterCompanionUnlocked: raw.starterCompanionUnlocked ?? (raw.wins ?? 0) > 0,
+    achievements: Array.isArray(raw.achievements) ? [...raw.achievements] : [],
+    selectedOrigin,
+    selectedHeat,
+    maxHeatCleared: Math.max(0, Math.min(5, Math.floor(raw.maxHeatCleared ?? 0))),
+    dailyCompletedDate: raw.dailyCompletedDate ?? null,
+    totalGoldSpent: Math.max(0, raw.totalGoldSpent ?? 0),
+    maxSingleHit: Math.max(0, raw.maxSingleHit ?? 0),
+    codex: {
+      items: Array.isArray(codex.items) ? [...codex.items] : [],
+      events: Array.isArray(codex.events) ? [...codex.events] : [],
+      deaths: Array.isArray(codex.deaths) ? [...codex.deaths] : [],
+      enemies: Array.isArray(codex.enemies) ? [...codex.enemies] : [],
+      endings: Array.isArray(codex.endings) ? [...codex.endings] : [],
+      companions: Array.isArray(codex.companions) ? [...codex.companions] : [],
+    },
+  };
+}
+
+/** 全 10 位面 Boss 门前事件 flag → Boss 战削弱 ID 映射（单一事实源） */
+export const BOSS_DEBUFF_FLAGS: Record<string, string> = {
+  boss_power_cut: 'power_cut',
+  boss_takeover: 'takeover',
+  boss_moyu_utopia: 'moyu_utopia',
+  boss_xx_nuke: 'physics_nuke',
+  boss_xx_ecom: 'tuihun_ecom',
+  boss_xx_pdd: 'pdd',
+  boss_ik_deal: 'konbini_deal',
+  boss_ik_truck: 'truck',
+  boss_cp_gpa4: 'campus_gpa4',
+  boss_cp_dropout: 'campus_dropout',
+  boss_sg_dance: 'sanguo_dance',
+  boss_sg_unify: 'sanguo_unify',
+  boss_ct_rule: 'cthulhu_rule_master',
+  boss_ct_unplug: 'cthulhu_alg_god',
+  boss_pl_empress: 'palace_empress',
+  boss_pl_milktea: 'palace_milktea',
+  boss_ap_fusion: 'apocalypse_fusion',
+  boss_ap_livestream: 'apocalypse_livestream',
+  boss_cy_burn: 'cyber_burn',
+  boss_cy_pet: 'cyber_pet',
+  boss_ft_charter: 'fairy_charter',
+  boss_ft_apple: 'fairy_apple_corp',
+  boss_retorted: 'retort',
+};
+
+/** 全部 20 个隐藏结局的削弱 ID → 结局 ID 映射 */
+export const DEBUFF_ENDINGS: [string, EndingKind][] = [
+  ['takeover', 'corp_takeover'],
+  ['moyu_utopia', 'corp_moyu_utopia'],
+  ['physics_nuke', 'xiuxian_physics'],
+  ['tuihun_ecom', 'xiuxian_tuihun'],
+  ['konbini_deal', 'isekai_konbini'],
+  ['truck', 'isekai_truck'],
+  ['campus_gpa4', 'campus_gpa4'],
+  ['campus_dropout', 'campus_dropout'],
+  ['sanguo_dance', 'sanguo_dance'],
+  ['sanguo_unify', 'sanguo_unify'],
+  ['cthulhu_rule_master', 'cthulhu_rule_master'],
+  ['cthulhu_alg_god', 'cthulhu_alg_god'],
+  ['palace_empress', 'palace_empress'],
+  ['palace_milktea', 'palace_milktea'],
+  ['apocalypse_fusion', 'apocalypse_fusion'],
+  ['apocalypse_livestream', 'apocalypse_livestream'],
+  ['cyber_burn', 'cyber_burn'],
+  ['cyber_pet', 'cyber_pet'],
+  ['fairy_charter', 'fairy_charter'],
+  ['fairy_apple_corp', 'fairy_apple_corp'],
+];
 
 // ---------------------------------------------------------------------------
 // 天赋
@@ -20,17 +173,31 @@ export function talentLevel(talents: TalentState, id: string): number {
   return Math.max(0, talents[id] ?? 0);
 }
 
-/** 天赋带来的局内属性加成（HP / ATK / DEF） */
+/** 天赋带来的局内属性加成（HP / ATK / DEF / CRIT / SPD / ENERGY_GAIN） */
 export function talentStatBonus(talents: TalentState): StatBonus {
   return {
     hp: talentLevel(talents, 't_liver') * 10,
     atk: talentLevel(talents, 't_sarcasm') * 2,
     def: talentLevel(talents, 't_face') * 2,
+    crit: talentLevel(talents, 't_crit') * 0.03,
+    spd: talentLevel(talents, 't_speed') * 1,
+    energyGain: talentLevel(talents, 't_energy') * 0.08,
   };
 }
 
 export function startingGold(talents: TalentState, base: number): number {
   return base + talentLevel(talents, 't_moyu') * 15;
+}
+
+/** 摸鱼百宝袋：开局随机赠送 1 个随身梗道具 */
+export function startingConsumable(talents: TalentState): ConsumableId | null {
+  if (talentLevel(talents, 't_pocket') <= 0) return null;
+  return rollRandomConsumable().id;
+}
+
+/** 黑市熟客券：开局免费刷新商店次数 */
+export function startingRerolls(talents: TalentState): number {
+  return talentLevel(talents, 't_reroll');
 }
 
 /** 天选玩梗人：开局随机 1 件本位面蓝/白梗遗物 */
@@ -103,10 +270,10 @@ export interface BlindBox {
 export type { PointsLine, Settlement };
 
 function isHiddenEnding(kind: EndingKind): boolean {
-  return kind !== 'none' && endingInfo(kind).hidden;
+  return kind !== 'none' && (!kind.endsWith('_normal') || endingInfo(kind).hidden);
 }
 
-/** 每局结束按探索层数、击杀数、收集梗数发放梗能量 */
+/** 每局结束按探索层数、击杀数、收集梗数、每日挑战与内卷倍率发放梗能量 */
 export function calcMemePoints(run: RunState): Settlement {
   const p = run.player;
   const lines: PointsLine[] = [
@@ -117,7 +284,16 @@ export function calcMemePoints(run: RunState): Settlement {
   ];
   if (p.bossesKilled > 0) lines.push({ label: '击败位面 Boss', value: 100 });
   if (isHiddenEnding(run.ending)) lines.push({ label: `隐藏结局 · ${endingInfo(run.ending).title}`, value: 50 });
-  return { total: lines.reduce((a, l) => a + l.value, 0), lines };
+  if (run.dailyDate && run.phase === 'victory') lines.push({ label: '每日挑战通关奖励', value: 60 });
+
+  const subtotal = lines.reduce((a, l) => a + l.value, 0);
+  const heatDef = getHeatLevel(run.heat ?? 0);
+  if (heatDef.level > 0 && heatDef.pointsMul > 1) {
+    const bonus = Math.round(subtotal * (heatDef.pointsMul - 1));
+    lines.push({ label: `内卷 Lv.${heatDef.level} 加成（×${heatDef.pointsMul}）`, value: bonus });
+    return { total: subtotal + bonus, lines };
+  }
+  return { total: subtotal, lines };
 }
 
 /** 本局的标志性装备：品质最高 → 槽位优先（武器 > 防具 > 饰品）→ 遗物 */
@@ -151,8 +327,15 @@ export function makeMemory(run: RunState): RunMemory {
   };
 }
 
-/** 把一局结果写入局外存档（梗能量、局数、最高层、图鉴、位面解锁、上局记忆） */
-export function applyRunResult(meta: MetaState, run: RunState, settlement: Settlement): MetaState {
+export interface RunMetaSettlement {
+  meta: MetaState;
+  newAchievements: AchievementDef[];
+  achievementPoints: number;
+}
+
+/** 结算一局写入局外存档并检测 24 项成就、发放成就奖励梗能量 */
+export function settleRunMeta(prevMeta: MetaState, run: RunState, settlement: Settlement): RunMetaSettlement {
+  const meta = normalizeMeta(prevMeta);
   const dead = run.phase === 'dead';
   const victory = run.phase === 'victory';
   const deaths = dead && run.deathSource ? [run.deathSource] : [];
@@ -160,7 +343,8 @@ export function applyRunResult(meta: MetaState, run: RunState, settlement: Settl
   const companions = run.player.companion ? [run.player.companion] : [];
   const unlockStarter = victory && !meta.starterCompanionUnlocked;
   if (unlockStarter && !companions.includes('cyber_dog')) companions.push('cyber_dog');
-  return {
+
+  const prelim: MetaState = {
     ...meta,
     memePoints: meta.memePoints + settlement.total,
     runs: meta.runs + 1,
@@ -171,6 +355,10 @@ export function applyRunResult(meta: MetaState, run: RunState, settlement: Settl
     clearedWorlds: victory ? [...new Set([...meta.clearedWorlds, run.worldId])] : meta.clearedWorlds,
     lastRunMemory: makeMemory(run),
     starterCompanionUnlocked: meta.starterCompanionUnlocked || victory,
+    maxHeatCleared: victory ? Math.max(meta.maxHeatCleared, run.heat ?? 0) : meta.maxHeatCleared,
+    dailyCompletedDate: victory && run.dailyDate ? run.dailyDate : meta.dailyCompletedDate,
+    totalGoldSpent: meta.totalGoldSpent + (run.player.goldSpent ?? 0),
+    maxSingleHit: Math.max(meta.maxSingleHit, run.player.maxSingleHit ?? 0),
     codex: {
       ...meta.codex,
       deaths: [...new Set([...meta.codex.deaths, ...deaths])],
@@ -178,6 +366,24 @@ export function applyRunResult(meta: MetaState, run: RunState, settlement: Settl
       companions: [...new Set([...meta.codex.companions, ...companions])],
     },
   };
+
+  const newAchievements = checkAchievements(prelim, run, meta);
+  const achievementPoints = newAchievements.reduce((sum, a) => sum + a.rewardPoints, 0);
+  const finalMeta: MetaState =
+    newAchievements.length > 0
+      ? {
+          ...prelim,
+          memePoints: prelim.memePoints + achievementPoints,
+          achievements: [...new Set([...prelim.achievements, ...newAchievements.map((a) => a.id)])],
+        }
+      : prelim;
+
+  return { meta: finalMeta, newAchievements, achievementPoints };
+}
+
+/** 把一局结果写入局外存档（梗能量、成就奖励、局数、最高层、内卷记录、图鉴、位面解锁、上局记忆） */
+export function applyRunResult(meta: MetaState, run: RunState, settlement: Settlement): MetaState {
+  return settleRunMeta(meta, run, settlement).meta;
 }
 
 // ---------------------------------------------------------------------------
@@ -280,6 +486,14 @@ export function completedChains(run: RunState): string[] {
   line('sg_empty_start', 'sg_empty_ready', '🪕 空城计兴复汉室线');
   line('ct_rule_start', 'ct_rule_ready', '📜 撕碎守则成神线');
   line('ct_unplug_start', 'ct_unplug_ready', '🔌 拔网线断流线');
+  line('pl_empress_start', 'pl_empress_ready', '👑 赏赐一丈红・女帝登基线');
+  line('pl_milktea_start', 'pl_milktea_ready', '🧋 御茶房奶茶帝国线');
+  line('ap_fusion_start', 'ap_fusion_ready', '☢️ 手搓核聚变反应堆线');
+  line('ap_live_start', 'ap_live_ready', '📡 废土荒野带货之王线');
+  line('cy_burn_start', 'cy_burn_ready', '🔥 烧毁巨企高塔传奇线');
+  line('cy_pet_start', 'cy_pet_ready', '🐱 巨企 AI 电子宠物线');
+  line('ft_charter_start', 'ft_charter_ready', '📜 童话劳动法宪章线');
+  line('ft_apple_start', 'ft_apple_ready', '🍎 毒苹果集团上市线');
   if (f.includes('memory_grave_done')) out.push('🪦 前世墓碑（已祭拜）');
   if (f.includes('boss_retorted')) out.push('💢 Boss 嘲讽 · 已回怼');
   return out;
@@ -302,6 +516,6 @@ export const TOTAL_CORE_EVENTS = CODEX_EVENT_IDS.length;
 
 /** 图鉴用：位面一句话 */
 export function worldCodexLine(id: WorldId): string {
-  const w = WORLDS[id];
+  const w = getWorld(id);
   return `${w.name} · Boss：${getEnemy(w.bossId)?.name ?? '?'} · 货币：${w.currency}`;
 }

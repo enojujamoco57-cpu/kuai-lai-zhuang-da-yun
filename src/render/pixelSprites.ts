@@ -10,6 +10,7 @@ import { ICON_SPRITES } from './pixelSpritesIcons';
 import { CREATURE_SPRITES } from './pixelSpritesCreatures';
 import { CHAOS_SPRITES } from './pixelSpritesChaos';
 import { V2_SPRITES } from './pixelSpritesV2';
+import { V3_SPRITES } from './pixelSpritesV3';
 
 export const SPRITE_PALETTE: Record<string, string> = {
   k: '#0d0d14', // 描边黑
@@ -1071,8 +1072,8 @@ export const SPRITES: Record<string, SpriteDef> = {
 
 // 二期精灵（独立文件，按需扩充）：物品图标 / 新世界地砖 / 新世界怪物 / 跟班 / 大运重卡
 // v1.3 混沌抽象扩展包：24×24 像素大手势 / 混沌装备图标 / 乱入精英怪 / 抽象奇遇插画
-// v2.0 三大新位面与混沌加料精灵
-Object.assign(SPRITES, ICON_SPRITES, CREATURE_SPRITES, CHAOS_SPRITES, V2_SPRITES);
+// v2.0 三大新位面与混沌加料精灵；v3.0 四大新位面、出身、消耗品、新天赋、成就、大拇指手势
+Object.assign(SPRITES, ICON_SPRITES, CREATURE_SPRITES, CHAOS_SPRITES, V2_SPRITES, V3_SPRITES);
 
 export const FALLBACK_SPRITE_ID = 'emo_question';
 

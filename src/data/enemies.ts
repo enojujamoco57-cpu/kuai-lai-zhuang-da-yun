@@ -1,9 +1,13 @@
 // =============================================================================
-// 六大位面怪物配置：每位面 6 怪 + 1 Boss（数值随楼层缩放） + 混沌乱入精英
+// 十大位面怪物配置：每位面 6 怪 + 1 Boss（数值随楼层缩放） + 混沌乱入精英
 // =============================================================================
 
 import type { EnemyDef, EnemyStats, WorldId } from '../engine/types';
 import { ENEMIES_V2 } from './enemiesV2';
+import { PALACE_ENEMIES } from './enemiesPalace';
+import { APOCALYPSE_ENEMIES } from './enemiesApocalypse';
+import { CYBER_ENEMIES } from './enemiesCyber';
+import { FAIRY_ENEMIES } from './enemiesFairy';
 import { CHAOS_ENEMIES } from './chaosMemePack';
 
 const LIST: EnemyDef[] = [
@@ -147,7 +151,7 @@ const LIST: EnemyDef[] = [
     spriteId: 'boss_p10',
     kind: 'boss',
     world: 'world_corp',
-    base: { hp: 820, atk: 36, def: 13, spd: 11 },
+    base: { hp: 1120, atk: 49, def: 15, spd: 12 },
     crit: 0.12,
     critDmg: 1.7,
     skillName: '画大饼',
@@ -340,7 +344,7 @@ const LIST: EnemyDef[] = [
     spriteId: 'xx_boss_leijie',
     kind: 'boss',
     world: 'world_xiuxian',
-    base: { hp: 700, atk: 31, def: 14, spd: 10 },
+    base: { hp: 1040, atk: 46, def: 15, spd: 11 },
     crit: 0.12,
     critDmg: 1.7,
     skillName: 'KPI 九重雷',
@@ -532,7 +536,7 @@ const LIST: EnemyDef[] = [
     spriteId: 'ik_boss_maou',
     kind: 'boss',
     world: 'world_isekai',
-    base: { hp: 760, atk: 34, def: 13, spd: 11 },
+    base: { hp: 1080, atk: 47, def: 15, spd: 11 },
     crit: 0.12,
     critDmg: 1.7,
     skillName: '宅居终焉炮',
@@ -555,7 +559,12 @@ const LIST: EnemyDef[] = [
   },
   // v2.0 三大新位面：早八校园 / 草台三国 / 规则怪谈（21 只）
   ...ENEMIES_V2,
-  // v1.3 混沌抽象扩展包：次元裂缝乱入精英怪（world: 'chaos'，仅抽象浓度 = chaos 时 12% 乱入）
+  // v3.0 四大新位面：大厂冷宫 / 核平废土 / 义体欠费区 / 黑化童话（28 只）
+  ...PALACE_ENEMIES,
+  ...APOCALYPSE_ENEMIES,
+  ...CYBER_ENEMIES,
+  ...FAIRY_ENEMIES,
+  // v1.3~v3.0 混沌抽象扩展包：次元裂缝乱入精英怪（world: 'chaos'，仅抽象浓度 = chaos 时 12% 乱入）
   ...CHAOS_ENEMIES,
 ];
 
@@ -576,12 +585,16 @@ export function getEnemy(id: string | null | undefined): EnemyDef | null {
  * 修仙界保持基准；异世界略加码；混沌乱入精英（world 'chaos'）三位面共用同一强度。
  */
 const WORLD_TUNING: Record<string, { hp: number; atk: number }> = {
-  world_corp: { hp: 1.19, atk: 1.17 },
-  world_xiuxian: { hp: 1.0, atk: 0.98 },
-  world_isekai: { hp: 1.1, atk: 1.1 },
-  world_campus: { hp: 1.08, atk: 1.06 },
-  world_sanguo: { hp: 1.11, atk: 1.09 },
-  world_cthulhu: { hp: 1.0, atk: 1.0 },
+  world_corp: { hp: 1.58, atk: 1.58 },
+  world_xiuxian: { hp: 1.38, atk: 1.38 },
+  world_isekai: { hp: 1.48, atk: 1.48 },
+  world_campus: { hp: 1.48, atk: 1.48 },
+  world_sanguo: { hp: 1.48, atk: 1.48 },
+  world_cthulhu: { hp: 1.34, atk: 1.34 },
+  world_palace: { hp: 1.46, atk: 1.46 },
+  world_apocalypse: { hp: 1.46, atk: 1.46 },
+  world_cyber: { hp: 1.44, atk: 1.44 },
+  world_fairy: { hp: 1.39, atk: 1.39 },
   chaos: { hp: 1.0, atk: 1.0 },
 };
 

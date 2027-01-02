@@ -12,6 +12,10 @@ import { ISEKAI_ITEMS } from './itemsIsekai';
 import { CAMPUS_ITEMS } from './itemsCampus';
 import { SANGUO_ITEMS } from './itemsSanguo';
 import { CTHULHU_ITEMS } from './itemsCthulhu';
+import { PALACE_ITEMS } from './itemsPalace';
+import { APOCALYPSE_ITEMS } from './itemsApocalypse';
+import { CYBER_ITEMS } from './itemsCyber';
+import { FAIRY_ITEMS } from './itemsFairy';
 import { CHAOS_ITEMS } from './chaosMemePack';
 
 const CORP: ItemDef[] = [
@@ -320,7 +324,7 @@ const CORP: ItemDef[] = [
   },
 ];
 
-/** 全部基底：三位面独立掉落池 + 混沌抽象扩展包（world: 'chaos'，全位面可掉） */
+/** 全部基底：十大位面独立掉落池 + 混沌抽象扩展包（world: 'chaos'，全位面可掉） */
 const LIST: ItemDef[] = [
   ...CORP,
   ...XIUXIAN_ITEMS,
@@ -328,6 +332,10 @@ const LIST: ItemDef[] = [
   ...CAMPUS_ITEMS,
   ...SANGUO_ITEMS,
   ...CTHULHU_ITEMS,
+  ...PALACE_ITEMS,
+  ...APOCALYPSE_ITEMS,
+  ...CYBER_ITEMS,
+  ...FAIRY_ITEMS,
   ...CHAOS_ITEMS,
 ];
 

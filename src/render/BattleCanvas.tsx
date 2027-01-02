@@ -25,6 +25,14 @@ const DEBUFF_LABEL: Record<string, string> = {
   sanguo_unify: '空城疑兵',
   cthulhu_rule_master: '改写规则',
   cthulhu_alg_god: '拔掉网线',
+  palace_empress: '女帝威压',
+  palace_milktea: '奶茶摸鱼',
+  apocalypse_fusion: '聚变过载',
+  apocalypse_livestream: '带货分心',
+  cyber_burn: '烧塔震慑',
+  cyber_pet: '驯成萌宠',
+  fairy_charter: '劳动法制裁',
+  fairy_apple_corp: '苹果上市',
   retort: '被回怼破防',
 };
 

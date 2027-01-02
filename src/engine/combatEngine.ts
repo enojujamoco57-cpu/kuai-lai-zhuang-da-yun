@@ -9,10 +9,13 @@ import type {
   Combatant,
   CompanionState,
   ComputedStats,
+  ConsumableId,
+  DailyModifierId,
   EnemyBehavior,
   EnemyStats,
   GestureId,
   MidBattleOption,
+  OriginId,
   PlayerState,
   StatusEffect,
   StatusKind,
@@ -34,12 +37,14 @@ import {
   GUAITAN_SHIELD_PCT,
   GUAITAN_BACKLASH_PCT,
   ULT_DEFAULT,
+  getHeatLevel,
 } from './config';
 import { isChaosMode } from './chaosMode';
 import { pickChaosFloat, pickDanmaku } from '../data/chaosMemePack';
 import { getEnemy, getEnemyStats } from '../data/enemies';
 import { getItem } from '../data/items';
 import { getCompanion } from '../data/companions';
+import { getConsumable } from '../data/consumables';
 
 export const GAUGE_MAX = 100;
 const MAX_FX = 48;
@@ -49,6 +54,7 @@ export const GESTURE_CAPTIONS: Record<GestureId, string> = {
   yixiafanshang: '👆👇 以下犯上！！',
   '67': '✋🤚 SIX-SEVEN!!',
   nose: '硬控你 3 秒！',
+  thumbsup: '👍 尊重祝福！！',
 };
 
 /** 典孝急刻字顺序 */
@@ -81,6 +87,14 @@ export function pickUlt(stats: ComputedStats, player: PlayerState): UltSpec {
       return { id: 'lu_bu', name: '辕门射戟・奉先附体', multiplier: 3.0 };
     case 'ult_algorithm':
       return { id: 'algorithm', name: '信息茧房・精准推送', multiplier: 2.8 };
+    case 'ult_imperial':
+      return { id: 'imperial', name: '奉天承运・圣旨镇压', multiplier: 3.0 };
+    case 'ult_nuke_can':
+      return { id: 'nuke_can', name: '核子可乐罐头爆破', multiplier: 3.3 };
+    case 'ult_sandevistan':
+      return { id: 'sandevistan', name: '时停义体・极速暴走', multiplier: 0.85, hits: 4 };
+    case 'ult_pumpkin':
+      return { id: 'pumpkin', name: '午夜南瓜马车・重卡冲撞', multiplier: 3.1 };
     default:
       break;
   }
@@ -146,6 +160,12 @@ export interface CombatMods {
   companion?: CompanionState | null;
 }
 
+export interface CombatExtra {
+  heat?: number;
+  dailyMod?: DailyModifierId | null;
+  origin?: OriginId;
+}
+
 /** 创建一场战斗 */
 export function createCombat(
   player: PlayerState,
@@ -155,6 +175,7 @@ export function createCombat(
   floor: number,
   bossDebuffs: string[] = [],
   companion: CompanionState | null = null,
+  extra: CombatExtra = {},
 ): CombatState {
   const def = getEnemy(enemyId);
   const isBoss = def?.kind === 'boss';
@@ -162,10 +183,21 @@ export function createCombat(
     ? getEnemyStats(def, floor, isElite && !isBoss)
     : { hp: 30, atk: 8, def: 0, spd: 8, crit: 0.05, critDmg: 1.5 };
 
-  let eHp = base.hp;
-  let eAtk = base.atk;
+  const heat = Math.max(0, Math.min(5, extra.heat ?? 0));
+  const heatDef = getHeatLevel(heat);
+  const dailyMod = extra.dailyMod ?? null;
+  const origin: OriginId = extra.origin ?? player.origin ?? 'worker';
+
+  let eHp = Math.round(base.hp * (isBoss ? heatDef.bossHpMul : heatDef.enemyHpMul));
+  let eAtk = Math.round(base.atk * heatDef.enemyAtkMul);
   let eSpd = base.spd;
   let eDef = base.def;
+  let eCrit = base.crit;
+
+  if (dailyMod === 'daily_rich_start') eHp = Math.round(eHp * 1.25);
+  if (dailyMod === 'daily_crit_fest') eCrit = Math.min(1, eCrit + 0.2);
+  if (dailyMod === 'daily_speed_demon') eSpd = Math.round(eSpd * 1.4);
+
   if (bossDebuffs.includes('power_cut') || bossDebuffs.includes('moyu_utopia')) {
     eHp = Math.round(eHp * 0.7);
     eSpd = Math.round(eSpd * (bossDebuffs.includes('moyu_utopia') ? 0.6 : 0.7));
@@ -206,6 +238,40 @@ export function createCombat(
     eAtk = Math.round(eAtk * 0.6);
     eHp = Math.max(1, Math.round(eHp * 0.5));
   }
+  // v3.0 8 个新隐藏结局 Boss 削弱
+  if (bossDebuffs.includes('palace_empress')) {
+    eHp = Math.max(1, Math.round(eHp * 0.5));
+    eDef = Math.floor(eDef * 0.6);
+  }
+  if (bossDebuffs.includes('palace_milktea')) {
+    eAtk = Math.round(eAtk * 0.65);
+    eHp = Math.max(1, Math.round(eHp * 0.6));
+  }
+  if (bossDebuffs.includes('apocalypse_fusion')) {
+    eHp = Math.max(1, Math.round(eHp * 0.45));
+    eDef = Math.floor(eDef * 0.5);
+  }
+  if (bossDebuffs.includes('apocalypse_livestream')) {
+    eAtk = Math.round(eAtk * 0.65);
+    eSpd = Math.round(eSpd * 0.75);
+  }
+  if (bossDebuffs.includes('cyber_burn')) {
+    eHp = Math.max(1, Math.round(eHp * 0.5));
+    eAtk = Math.round(eAtk * 0.7);
+  }
+  if (bossDebuffs.includes('cyber_pet')) {
+    eSpd = Math.round(eSpd * 0.65);
+    eDef = Math.floor(eDef * 0.5);
+    eHp = Math.max(1, Math.round(eHp * 0.65));
+  }
+  if (bossDebuffs.includes('fairy_charter')) {
+    eAtk = Math.round(eAtk * 0.6);
+    eHp = Math.max(1, Math.round(eHp * 0.6));
+  }
+  if (bossDebuffs.includes('fairy_apple_corp')) {
+    eHp = Math.max(1, Math.round(eHp * 0.5));
+    eSpd = Math.round(eSpd * 0.75);
+  }
 
   const enemy = makeCombatant({
     id: enemyId,
@@ -217,7 +283,7 @@ export function createCombat(
     atk: eAtk,
     def: eDef,
     spd: eSpd,
-    crit: base.crit,
+    crit: eCrit,
     critDmg: base.critDmg,
     dodge: def?.dodge ?? 0,
   });
@@ -244,6 +310,7 @@ export function createCombat(
   let energyGainMul = (1 + stats.energyGain) * (stats.synergies.chouxiang.tier >= 1 ? 1.35 : 1);
   if (stats.specials.includes('ult_crit_energy')) energyGainMul *= 2;
   if (comps?.id === 'aqua') energyGainMul *= 1.4;
+  if (comps?.id === 'cy_johnny') energyGainMul *= 1.2;
 
   const c: CombatState = {
     enemyId,
@@ -267,7 +334,10 @@ export function createCombat(
     lastLine: def?.intro ?? '',
     elapsed: 0,
     bossDebuffs: [...bossDebuffs],
-    energyPerAction: ENERGY_PER_ACTION + (stats.specials.includes('ult_charge') ? 15 : 0),
+    energyPerAction:
+      ENERGY_PER_ACTION +
+      (stats.specials.includes('ult_charge') ? 15 : 0) +
+      (dailyMod === 'daily_speed_demon' ? 6 : 0),
     energyPerHit: ENERGY_PER_HIT + (stats.specials.includes('energy_on_hit') || stats.specials.includes('thick_dao_heart') ? 12 : 0),
     energyGainMul,
     specials: [...stats.specials],
@@ -279,6 +349,13 @@ export function createCombat(
       kaigua: stats.synergies.kaigua.tier,
       guaitan: stats.synergies.guaitan.tier,
     },
+    combos: [...(stats.combos ?? [])],
+    heat,
+    dailyMod,
+    origin,
+    maxSingleHit: 0,
+    tookDamage: false,
+    usedConsumables: 0,
     cheatDeathUsed: false,
     floor,
     companion: comps,
@@ -412,6 +489,100 @@ export function createCombat(
     checkEnd(c);
   }
 
+  // ----- v3.0 出身 / 每日词缀 / 四大新位面 / 8 新跟班：开局钩子 -----
+  if (origin === 'worker') {
+    p.shield += 10;
+    pushFx(c, { type: 'shield', target: 'player', text: '打工人摸鱼护盾 +10', color: '#22d3ee' });
+  }
+  if (origin === 'boss_heir') {
+    const richAtk = Math.min(24, Math.floor((player.gold ?? 0) / 50) * 3);
+    if (richAtk > 0) {
+      p.atk += richAtk;
+      pushFx(c, { type: 'status', target: 'player', text: `钞能力生效！ATK +${richAtk}`, color: '#ffe14d', big: true });
+    }
+  }
+  if (dailyMod === 'daily_thorn_world') {
+    p.shield += 25;
+    pushFx(c, { type: 'shield', target: 'player', text: '刺猬宇宙护盾 +25', color: '#fb7185' });
+  }
+  if (dailyMod === 'daily_chaos_max') {
+    danmaku(c, 3, ['彻底发疯日！', '弹幕护体', '今日抽象满格']);
+  }
+
+  if (c.specials.includes('pl_jade_shield')) {
+    p.shield += 28;
+    p.counters.plJadeShield = 1;
+    c.energy = Math.min(ENERGY_MAX, c.energy + 10);
+    pushFx(c, { type: 'shield', target: 'player', text: '玉佩护盾 +28 能量 +10', color: '#4ade80' });
+  }
+  if (c.specials.includes('pl_favor_rage')) p.counters.plFavorRage = 1;
+  if (c.specials.includes('ap_nuka_haste')) p.counters.apNukaHaste = 1;
+  if (c.specials.includes('pl_cat_bell')) {
+    p.gauge += 35;
+    p.counters.catBellCrit = 1;
+    pushFx(c, { type: 'status', target: 'player', text: '宫猫铃铛：行动条 +35，首攻必暴', color: '#ffe14d' });
+  }
+  if (c.specials.includes('key_pl_slap') && enemy.hp > 0) {
+    enemy.defMul *= 0.85;
+    attemptHit(c, p, enemy, 0.8, '赏赐巴掌', { color: '#ff4d4f' });
+    checkEnd(c);
+  }
+  if (c.specials.includes('key_ap_fusion')) {
+    p.shield += 25;
+    c.energy = Math.min(ENERGY_MAX, c.energy + 20);
+    pushFx(c, { type: 'shield', target: 'player', text: '聚变护盾 +25 能量 +20', color: '#22d3ee' });
+  }
+  if (c.specials.includes('cy_subdermal_shield')) {
+    p.shield += 30;
+    p.counters.subdermalArmed = 1;
+    pushFx(c, { type: 'shield', target: 'player', text: '皮下护甲：护盾 +30', color: '#22d3ee' });
+  }
+  if (c.specials.includes('cy_overclock_spd') && p.hp > 1) {
+    const sac = Math.max(1, Math.round(p.hp * 0.08));
+    p.hp = Math.max(1, p.hp - sac);
+    p.spdMul *= 1.3;
+    pushFx(c, { type: 'status', target: 'player', text: `义体超频：-${sac} HP，攻速 +30%`, color: '#ff6ec7' });
+  }
+  if (c.specials.includes('key_cy_pet') && enemy.hp > 0) {
+    enemy.stunTimer = Math.max(enemy.stunTimer, 1.5);
+    c.energy = Math.min(ENERGY_MAX, c.energy + 15);
+    pushFx(c, { type: 'status', target: 'enemy', text: 'AI 宠物接管！沉默 1.5 秒', color: '#22d3ee', big: true });
+  }
+  if (c.specials.includes('ft_mirror_reflect')) {
+    p.shield += 20;
+    p.counters.mirrorArmed = 1;
+    pushFx(c, { type: 'shield', target: 'player', text: '魔镜护盾 +20（首击 150% 反弹）', color: '#e879f9' });
+  }
+  if (c.specials.includes('key_ft_charter')) {
+    p.shield += 15;
+    pushFx(c, { type: 'shield', target: 'player', text: '劳动法宪章：护盾 +15 + 免控', color: '#4ade80' });
+  }
+  if (c.specials.includes('cx_pinhaofan_box')) {
+    heal(c, p, 12, '拼好饭开餐');
+  }
+  if (c.specials.includes('cx_alarm_clock_v3') && enemy.hp > 0) {
+    p.gauge += 60;
+    applyDebuff(c, enemy, { id: 'def_down', name: '闹钟震懵', kind: 'debuff', remaining: 6, value: -0.2 }, '震动闹钟！先手 +60，敌防 -20%');
+  }
+
+  // v3.0 8 名新跟班开局效果
+  if (c.companion?.id === 'ap_dogmeat') {
+    p.atk += 4;
+    pushFx(c, { type: 'companion', target: 'player', text: '机械狗肉嗅到敌人！ATK +4', color: '#ff9f1c' });
+  }
+  if (c.companion?.id === 'ap_bot') {
+    p.shield += 25;
+    pushFx(c, { type: 'companion', target: 'player', text: '废土铁罐展开护盾！盾 +25', color: '#22d3ee' });
+  }
+  if (c.companion?.id === 'cy_johnny') {
+    p.critBonus += 0.12;
+    pushFx(c, { type: 'companion', target: 'player', text: '醒醒，该烧掉这座塔了！暴击 +12%', color: '#ff4d4f' });
+  }
+  if (c.companion?.id === 'ft_cat') {
+    p.dodge = Math.min(0.75, p.dodge + 0.1);
+    pushFx(c, { type: 'companion', target: 'player', text: '柴郡猫露齿一笑：闪避 +10%', color: '#e879f9' });
+  }
+
   // 混沌乱入精英怪开场演出
   const opening = def?.opening;
   if (opening) {
@@ -421,8 +592,8 @@ export function createCombat(
     if (opening.danmaku?.length) danmaku(c, opening.danmaku.length, opening.danmaku);
     if (opening.shake) pushFx(c, { type: 'shake', target: 'player' });
     if (opening.playerStun) {
-      if (c.specials.includes('cx_how_about')) {
-        pushFx(c, { type: 'status', target: 'player', text: '如何呢，又能怎：免疫！', color: '#4ade80', big: true });
+      if (c.specials.includes('cx_how_about') || c.specials.includes('cx_bug_patch')) {
+        pushFx(c, { type: 'status', target: 'player', text: '免疫开场硬控！', color: '#4ade80', big: true });
       } else {
         p.stunTimer = Math.max(p.stunTimer, opening.playerStun);
         pushFx(c, { type: 'status', target: 'player', text: `被硬控 ${opening.playerStun} 秒！`, color: '#a78bfa', big: true });
@@ -461,6 +632,7 @@ function clone(c: CombatState): CombatState {
     relicIds: c.relicIds.slice(),
     specials: c.specials.slice(),
     synergies: { ...c.synergies },
+    combos: c.combos.slice(),
     companion: c.companion ? { ...c.companion } : null,
   };
 }
@@ -480,22 +652,29 @@ export function effectiveAtk(u: Combatant): number {
   if (u.isPlayer) mul *= missingHpBonus(u);
   if (u.isPlayer && u.counters.hedong && u.hp / u.maxHp < 0.5) mul *= 1.25;
   if (u.isPlayer && u.counters.cpDegreeRage && u.hp / u.maxHp < 0.6) mul *= 1.28;
+  if (u.isPlayer && u.counters.plFavorRage && u.hp / u.maxHp < 0.6) mul *= 1.25;
+  if (u.isPlayer && u.counters.dogeState === 1) mul *= 1.4;
+  if (u.isPlayer && u.counters.dogeState === -1) mul *= 0.85;
   return u.atk * mul;
 }
 
 export function effectiveDef(u: Combatant): number {
-  return u.def * u.defMul * (1 + statusValue(u, 'debuff', 'def_down'));
+  let mul = u.defMul * (1 + statusValue(u, 'debuff', 'def_down'));
+  if (u.isPlayer && u.counters.plJadeShield && u.shield > 0) mul *= 1.2;
+  return u.def * mul;
 }
 
 export function effectiveSpd(u: Combatant): number {
   let mul = u.spdMul * (1 + statusValue(u, 'debuff', 'spd_down'));
   if (u.isPlayer && u.counters.warmWine && u.actionCount < 3) mul *= 1.45;
+  if (u.isPlayer && u.counters.apNukaHaste && u.actionCount < 3) mul *= 1.4;
   return u.spd * mul;
 }
 
 export function effectiveCrit(u: Combatant): number {
   const wine = u.isPlayer && u.counters.warmWine && u.actionCount < 3 ? 0.2 : 0;
-  return Math.max(0, Math.min(1, u.crit + u.critBonus + wine + statusValue(u, 'buff', 'crit_up') + statusValue(u, 'debuff', 'crit_down')));
+  const favor = u.isPlayer && u.counters.plFavorRage && u.hp / u.maxHp < 0.6 ? 0.15 : 0;
+  return Math.max(0, Math.min(1, u.crit + u.critBonus + wine + favor + statusValue(u, 'buff', 'crit_up') + statusValue(u, 'debuff', 'crit_down')));
 }
 
 function addStatus(target: Combatant, s: StatusEffect): void {
@@ -509,7 +688,11 @@ function addStatus(target: Combatant, s: StatusEffect): void {
 }
 
 function applyDebuff(n: CombatState, target: Combatant, s: StatusEffect, announce: string): void {
-  if (target.isPlayer && n.specials.includes('immune_first_debuff') && !target.debuffImmuneUsed) {
+  if (
+    target.isPlayer &&
+    (n.specials.includes('immune_first_debuff') || n.specials.includes('key_ft_charter')) &&
+    !target.debuffImmuneUsed
+  ) {
     target.debuffImmuneUsed = true;
     pushFx(n, { type: 'status', target: 'player', text: '听不见就是没需求！免疫', color: '#22d3ee' });
     return;
@@ -520,6 +703,14 @@ function applyDebuff(n: CombatState, target: Combatant, s: StatusEffect, announc
   }
   if (target.isPlayer && n.specials.includes('ct_salt_lamp') && s.id === 'pollution') {
     pushFx(n, { type: 'status', target: 'player', text: '海盐台灯：免疫精神污染！', color: '#ffe14d' });
+    return;
+  }
+  if (target.isPlayer && n.specials.includes('ap_hazmat_immune') && (s.id === 'pollution' || s.id === 'atk_down')) {
+    pushFx(n, { type: 'status', target: 'player', text: '防化服：免疫污染与降攻！', color: '#4ade80' });
+    return;
+  }
+  if (target.isPlayer && n.specials.includes('cx_bug_patch') && s.kind === 'stun') {
+    pushFx(n, { type: 'status', target: 'player', text: '热修复补丁：免疫眩晕！', color: '#4ade80' });
     return;
   }
   // 「如何呢又能怎」护身符：免疫眩晕与精神污染
@@ -594,8 +785,20 @@ function trueDamage(n: CombatState, target: Combatant, amount: number, label: st
   target.hp = Math.max(0, target.hp - dmg);
   pushFx(n, { type: 'float', target: target.isPlayer ? 'player' : 'enemy', text: `-${dmg} ${label}`, color, big: true });
   pushFx(n, { type: 'flash', target: target.isPlayer ? 'player' : 'enemy' });
-  if (!target.isPlayer) n.damageDealt += dmg;
+  if (!target.isPlayer) {
+    n.damageDealt += dmg;
+    if (dmg > n.maxSingleHit) n.maxSingleHit = dmg;
+  }
   return dmg;
+}
+
+/** 不可名状弹幕（combo_chouxiang_guaitan）：敌人每次吃反伤/反噬加深 1 层易伤（最高 5 层）并刷双倍弹幕 */
+function triggerGuaitanComboOnEnemy(n: CombatState): void {
+  if (!n.combos.includes('combo_chouxiang_guaitan') || n.enemy.hp <= 0) return;
+  const stacks = Math.min(5, (n.enemy.counters.guaitanVuln ?? 0) + 1);
+  n.enemy.counters.guaitanVuln = stacks;
+  pushFx(n, { type: 'status', target: 'enemy', text: `不可名状易伤 ×${stacks}（+${stacks * 10}% 受伤）`, color: '#e879f9' });
+  danmaku(n, 2, ['不可名状！', '反噬叠层！']);
 }
 
 interface HitResult {
@@ -609,6 +812,7 @@ function varianceRange(n: CombatState, attacker: Combatant): readonly [number, n
   if (!attacker.isPlayer) return [0.95, 1.05];
   if (n.specials.includes('wild_swing')) return [0.3, 2.3];
   if (n.synergies.dugou >= 1) return DUGOU_VARIANCE;
+  if (n.origin === 'gambler') return [0.75, 1.45];
   return [0.95, 1.05];
 }
 
@@ -616,7 +820,6 @@ function varianceRange(n: CombatState, attacker: Combatant): readonly [number, n
  * 一次攻击结算：
  *   raw = max(1, atk × mult − def × 0.6)
  *   final = round(raw × (crit ? critDmg : 1) × 浮动)
- * v1.3 混沌装备钩子：以下犯上 +35% / 不基础 +22% / 护身符减伤 / 背带裤 & 鲨鱼鞋闪避反击 / 丝瓜汤 / 曼巴护腕 / 114514 / 典孝急
  */
 function attemptHit(
   n: CombatState,
@@ -624,27 +827,51 @@ function attemptHit(
   defender: Combatant,
   mult: number,
   label?: string,
-  opts: { forcedCrit?: boolean; color?: string } = {},
+  opts: { forcedCrit?: boolean; color?: string; isExtra?: boolean; isFollowUp?: boolean } = {},
 ): HitResult {
   const target = defender.isPlayer ? 'player' : 'enemy';
   const p = n.player;
   const e = n.enemy;
-  // 敌方固有闪避（如穿球鞋的鲨鱼）
-  if (!defender.isPlayer && defender.dodge > 0 && Math.random() < defender.dodge) {
+  // 敌方固有闪避（如穿球鞋的鲨鱼）；赛博光学义眼无视闪避
+  if (!defender.isPlayer && defender.dodge > 0 && !n.specials.includes('cy_optic_crit') && Math.random() < defender.dodge) {
     pushFx(n, { type: 'float', target, text: 'MISS 鬼魅走位', color: '#ff9f1c', big: true });
     return { landed: false, dmg: 0, crit: false };
   }
   if (defender.isPlayer) {
+    if (defender.counters.unoReverse) {
+      delete defender.counters.unoReverse;
+      defender.blockNext = false;
+      const expected = Math.max(1, Math.round(effectiveAtk(attacker) * mult - effectiveDef(defender) * 0.6));
+      const reflect = Math.max(20, Math.round(expected * 2));
+      attacker.shield = 0;
+      pushFx(n, { type: 'ult', target: 'player', text: '🔄 UNO 反转！200% 奉还！', color: '#ffe14d', big: true });
+      pushFx(n, { type: 'shake', target: 'enemy' });
+      trueDamage(n, attacker, reflect, 'UNO 反转', '#ff4d4f');
+      return { landed: false, dmg: 0, crit: false };
+    }
     if (defender.blockNext) {
       defender.blockNext = false;
-      pushFx(n, { type: 'float', target, text: '带薪拉屎·免疫！', color: '#4ade80', big: true });
+      pushFx(n, { type: 'float', target, text: '免疫本次伤害！', color: '#4ade80', big: true });
       return { landed: false, dmg: 0, crit: false };
     }
     if (Math.random() < defender.dodge) {
-      const missText = isChaosMode() ? `${pickChaosFloat('dodge')} MISS` : 'MISS 摸鱼成功';
+      const missText = isChaosMode() || n.dailyMod === 'daily_chaos_max' ? `${pickChaosFloat('dodge')} MISS` : 'MISS 摸鱼成功';
       pushFx(n, { type: 'float', target, text: missText, color: '#4ade80', big: true });
-      if (isChaosMode()) danmaku(n, 1);
+      if (isChaosMode() || n.dailyMod === 'daily_chaos_max') danmaku(n, 1);
       if (n.synergies.moyu >= 1) heal(n, defender, Math.round(defender.maxHp * 0.05));
+      if (n.origin === 'cultivator') heal(n, defender, 4, '修仙闪避');
+      // 双羁绊：带薪暴走 — 闪避充能 +10
+      if (n.combos.includes('combo_moyu_hongwen')) {
+        gainEnergy(n, 10);
+        pushFx(n, { type: 'status', target, text: '带薪暴走：闪避充能 +10', color: '#fb923c' });
+      }
+      // 双羁绊：诡异摸鱼学 — 闪避触发 120% 护甲反伤与嘲讽弹幕
+      if (n.combos.includes('combo_moyu_guaitan') && attacker.hp > 0) {
+        const back = Math.max(1, Math.round(effectiveDef(defender) * 1.2));
+        trueDamage(n, attacker, back, '诡异摸鱼反伤', '#34d399');
+        danmaku(n, 2, ['就这？打不着', '诡异摸鱼反伤！']);
+        triggerGuaitanComboOnEnemy(n);
+      }
       // 中分背带裤：闪避回 10 能量
       if (n.specials.includes('cx_overalls')) {
         gainEnergy(n, 10);
@@ -656,15 +883,42 @@ function attemptHit(
         trueDamage(n, attacker, Math.round(effectiveSpd(defender) * 1.2), 'Tralalero 反击', '#22d3ee');
         pushFx(n, { type: 'shake', target: 'enemy' });
       }
+      // v3.0 闪避触发特效
+      if (n.specials.includes('pl_silk_dodge')) {
+        heal(n, defender, 6, '蜀锦避锋');
+        defender.shield += 8;
+        pushFx(n, { type: 'shield', target, text: '护盾 +8', color: '#4ade80' });
+      }
+      if (n.specials.includes('ft_ginger_dodge')) {
+        gainEnergy(n, 8);
+        const st = defender.counters.gingerSpd ?? 0;
+        if (st < 3) {
+          defender.counters.gingerSpd = st + 1;
+          defender.spdMul *= 1.08;
+          pushFx(n, { type: 'status', target, text: `姜饼提速 ×${st + 1}`, color: '#ffe14d' });
+        }
+      }
+      if (n.specials.includes('cx_pigeon_feather') && Math.random() < 0.4) {
+        defender.blockNext = true;
+        pushFx(n, { type: 'status', target, text: '鸽子王：下次一定免伤！', color: '#22d3ee' });
+      }
+      if (n.companion?.id === 'ft_cat' && attacker.hp > 0 && !opts.isExtra) {
+        gainEnergy(n, 8);
+        attemptHit(n, defender, attacker, 0.5, '柴郡偷袭', { color: '#e879f9', isExtra: true });
+      }
       return { landed: false, dmg: 0, crit: false };
     }
   }
   let isCrit = opts.forcedCrit || Math.random() < effectiveCrit(attacker);
+  if (attacker.isPlayer && attacker.counters.catBellCrit) {
+    delete attacker.counters.catBellCrit;
+    isCrit = true;
+  }
   if (attacker.isPlayer && n.specials.includes('ct_eye_scan')) {
     attacker.counters.eyeScan = (attacker.counters.eyeScan ?? 0) + 1;
     if (attacker.counters.eyeScan % 3 === 0) isCrit = true;
   }
-  // 「以下犯上」战神指套：血量比例低于敌人（或打精英 / Boss）伤害 +35%
+  // 伤害倍率修正
   let finalMult = mult;
   if (attacker.isPlayer && n.specials.includes('cp_lucky_guess') && Math.random() < 0.2) {
     isCrit = true;
@@ -674,14 +928,32 @@ function attemptHit(
   if (attacker.isPlayer && n.specials.includes('cx_yixiafanshang') && (p.hp / p.maxHp < e.hp / e.maxHp || n.isElite || n.isBoss)) {
     finalMult *= 1.35;
   }
-  // 「不基础」穿搭指南：三件装备品质不全相同 → 最终伤害 +22%（createCombat 写入标记）
   if (attacker.isPlayer && n.specials.includes('cx_base_formula_on')) finalMult *= 1.22;
-  const rawDamage = Math.max(1, effectiveAtk(attacker) * finalMult - effectiveDef(defender) * 0.6);
+  if (attacker.isPlayer && n.specials.includes('pl_incense_dot') && defender.statuses.some((s) => s.id === 'pollution')) {
+    finalMult *= 1.15;
+  }
+  if (attacker.isPlayer && n.specials.includes('ft_wolf_cloak') && defender.hp / defender.maxHp < 0.5) {
+    finalMult *= 1.25;
+  }
+  if (attacker.isPlayer && (attacker.counters.monkStacks ?? 0) > 0) {
+    finalMult *= 1 + attacker.counters.monkStacks * 0.15;
+  }
+  const defFactor = attacker.isPlayer && n.specials.includes('ap_crowbar_break') ? 0.39 : 0.6;
+  const rawDamage = Math.max(1, effectiveAtk(attacker) * finalMult - effectiveDef(defender) * defFactor);
   const [vLo, vHi] = varianceRange(n, attacker);
-  const variance = vLo + Math.random() * (vHi - vLo);
+  let variance = vLo + Math.random() * (vHi - vLo);
+  // 双羁绊：梭哈红温 — 暴击伤害波动下限锁定 ≥1.2x
+  if (attacker.isPlayer && isCrit && n.combos.includes('combo_hongwen_dugou')) {
+    variance = Math.max(1.2, variance);
+  }
   const vulnerable = statusValue(defender, 'debuff', 'social_death') > 0 ? 1.15 : 1;
+  const comboVuln = !defender.isPlayer ? 1 + (defender.counters.guaitanVuln ?? 0) * 0.1 : 1;
+  const glassMul = n.dailyMod === 'daily_glass_cannon' ? 1.6 : 1;
   const lowHpCritDmg = attacker.isPlayer && attacker.counters.cpDegreeRage && attacker.hp / attacker.maxHp < 0.6 ? 0.25 : 0;
-  let dmg = Math.round(rawDamage * (isCrit ? attacker.critDmg + lowHpCritDmg : 1) * variance * vulnerable);
+  let dmg = Math.round(rawDamage * (isCrit ? attacker.critDmg + lowHpCritDmg : 1) * variance * vulnerable * comboVuln * glassMul);
+  if (defender.isPlayer && n.specials.includes('ap_hazmat_immune') && dmg > 1) {
+    dmg = Math.max(1, dmg - 4);
+  }
   // 「如何呢又能怎」护身符：受击 30% 概率减伤 25%
   if (defender.isPlayer && n.specials.includes('cx_how_about') && Math.random() < 0.3 && dmg > 0) {
     dmg = Math.max(1, Math.round(dmg * 0.75));
@@ -711,10 +983,17 @@ function attemptHit(
     defender.shield -= absorbed;
     dmg -= absorbed;
     pushFx(n, { type: 'shield', target, text: `护盾 -${absorbed}`, color: '#22d3ee' });
+    // 皮下护甲：护盾被击碎时反震 30 真伤
+    if (defender.isPlayer && defender.shield <= 0 && defender.counters.subdermalArmed && attacker.hp > 0) {
+      delete defender.counters.subdermalArmed;
+      trueDamage(n, attacker, 30, '皮下反震', '#22d3ee');
+      pushFx(n, { type: 'shake', target: 'enemy' });
+    }
   }
   if (dmg > 0) {
     defender.hp = Math.max(0, defender.hp - dmg);
-    const critWord = isChaosMode() ? pickChaosFloat('crit') : '红温暴击';
+    if (defender.isPlayer && attacker === n.enemy) n.tookDamage = true;
+    const critWord = isChaosMode() || n.dailyMod === 'daily_chaos_max' ? pickChaosFloat('crit') : '红温暴击';
     const text = `${isCrit ? critWord + ' ' : ''}-${dmg}${label ? ' ' + label : ''}`;
     pushFx(n, {
       type: 'float',
@@ -726,6 +1005,17 @@ function attemptHit(
     pushFx(n, { type: 'flash', target });
     if (isCrit || dmg >= 30) pushFx(n, { type: 'shake', target });
     if (isCrit && attacker.isPlayer) {
+      if (n.combos.includes('combo_moyu_hongwen')) {
+        attacker.shield += 8;
+        pushFx(n, { type: 'shield', target: 'player', text: '带薪暴走 +8 护盾', color: '#fb923c' });
+      }
+      if (n.combos.includes('combo_hongwen_dugou') && defender.hp > 0) {
+        trueDamage(n, defender, 15, '梭哈真伤', '#f43f5e');
+      }
+      if (n.origin === 'gambler') {
+        n.goldGained += 2;
+        pushFx(n, { type: 'float', target, text: '赌狗暴击 +2 货币', color: '#ffe14d' });
+      }
       if (n.specials.includes('heal_on_crit')) heal(n, attacker, 4);
       if (n.specials.includes('crit_heal_plus')) heal(n, attacker, 8);
       if (n.specials.includes('cp_redbull')) heal(n, attacker, 5);
@@ -740,6 +1030,35 @@ function attemptHit(
       if (n.specials.includes('cx_merit_hammer') && defender.hp > 0) {
         applyDebuff(n, defender, { id: 'pollution', name: '功德尽失', kind: 'dot', remaining: 3, value: Math.max(1, Math.round(effectiveAtk(attacker) * 0.15)), tick: 1 }, '功德 -1！');
       }
+      // v3.0 暴击触发特效
+      if (n.specials.includes('pl_gold_hairpin') && defender.hp > 0 && Math.random() < 0.5) {
+        trueDamage(n, defender, 22, '赐一丈红', '#ff4d4f');
+      }
+      if (n.specials.includes('key_pl_milktea')) {
+        n.goldGained += 4;
+        pushFx(n, { type: 'float', target, text: '奶茶分红 +4 货币', color: '#ffe14d' });
+      }
+      if (n.specials.includes('ap_geiger_crit')) {
+        gainEnergy(n, 12);
+        pushFx(n, { type: 'status', target: 'player', text: '盖革狂响：充能 +12', color: '#4ade80' });
+      }
+      if (n.specials.includes('key_ft_apple') && defender.hp > 0) {
+        applyDebuff(n, defender, { id: 'apple_poison', name: '毒苹果', kind: 'dot', remaining: 2, value: Math.max(1, Math.round(effectiveAtk(attacker) * 0.15)), tick: 1 }, '咬了一口毒苹果！');
+      }
+      if (n.specials.includes('cx_thumbsup_glove') && defender.hp > 0 && Math.random() < 0.3) {
+        gesture(n, 'thumbsup');
+        danmaku(n, 3, ['👍 尊重祝福！', '尊重祝福', '包尊重的']);
+        trueDamage(n, defender, 88, '尊重祝福', '#ffe14d');
+        heal(n, attacker, 10, '祝福回血');
+        pushFx(n, { type: 'shake', target: 'enemy' });
+      }
+      if (n.specials.includes('ft_glass_crit') && !opts.isExtra && defender.hp > 0 && Math.random() < 0.3) {
+        attemptHit(n, attacker, defender, 0.55, '水晶鞋脆响', { forcedCrit: true, color: '#38bdf8', isExtra: true });
+      }
+      if (n.companion?.id === 'ft_cat' && !opts.isExtra && defender.hp > 0) {
+        gainEnergy(n, 8);
+        attemptHit(n, attacker, defender, 0.5, '柴郡偷袭', { color: '#e879f9', isExtra: true });
+      }
       if (n.companion?.id === 'ct_eye' && defender.hp > 0 && Math.random() < 0.35) {
         defender.gauge = Math.max(0, defender.gauge - 15);
         pushFx(n, { type: 'status', target: 'enemy', text: '弹幕锁定！推条 -15', color: '#fb7185' });
@@ -753,11 +1072,32 @@ function attemptHit(
         n.goldGained += 2;
         pushFx(n, { type: 'float', target, text: '+2 货币', color: '#ffe14d' });
       }
-      if (isChaosMode()) danmaku(n, 2);
+      if (isChaosMode() || n.dailyMod === 'daily_chaos_max') danmaku(n, 2);
       if (n.companion && Math.random() < 0.6) companionSay(n, companionQuote(n));
     }
     if (!defender.isPlayer) {
       n.damageDealt += dmg;
+      if (dmg > n.maxSingleHit) n.maxSingleHit = dmg;
+      // 双羁绊：AI 键政机器人 — 连击/AI代打命中附加 2 秒精神污染
+      if (attacker.isPlayer && opts.isFollowUp && n.combos.includes('combo_chouxiang_kaigua') && defender.hp > 0) {
+        applyDebuff(n, defender, { id: 'pollution', name: 'AI 键政污染', kind: 'dot', remaining: 2, value: Math.max(1, Math.round(effectiveAtk(attacker) * 0.14)), tick: 1 }, 'AI 键政输出！');
+      }
+      if (attacker.isPlayer && n.specials.includes('pl_needle_crit') && defender.hp > 0 && Math.random() < 0.25) {
+        applyDebuff(n, defender, { id: 'needle_bleed', name: '扎针流血', kind: 'dot', remaining: 3, value: Math.max(1, Math.round(effectiveAtk(attacker) * 0.18)), tick: 1 }, '扎针流血！');
+      }
+      // 每日词缀：刺猬反伤宇宙（玩家攻敌反弹 20% 伤害，优先打护盾）
+      if (attacker.isPlayer && n.dailyMod === 'daily_thorn_world' && preShieldDmg > 0 && !opts.isExtra) {
+        let refl = Math.max(1, Math.round(preShieldDmg * 0.2));
+        if (attacker.shield > 0) {
+          const abs = Math.min(attacker.shield, refl);
+          attacker.shield -= abs;
+          refl -= abs;
+        }
+        if (refl > 0 && attacker.hp > 1) {
+          attacker.hp = Math.max(1, attacker.hp - refl);
+          pushFx(n, { type: 'float', target: 'player', text: `-${refl} 刺猬反伤`, color: '#fb7185' });
+        }
+      }
       if (attacker.isPlayer && n.specials.includes('ct_madness') && attacker.hp / attacker.maxHp < 0.5) {
         heal(n, attacker, Math.max(1, Math.round(dmg * 0.12)), '狂气吸血');
       }
@@ -827,6 +1167,13 @@ function attemptHit(
         pushFx(n, { type: 'float', target, text: '孩子们我回来了', color: '#ffe14d', big: true });
         danmaku(n, 3, ['孩子们我回来了', '曼巴！', '牛来！']);
       }
+      // 义体兴奋剂：血量首次低于 40% 自动注射回血 + 提速
+      if (n.specials.includes('cy_stim_heal') && !defender.counters.cyStim && defender.hp > 0 && defender.hp / defender.maxHp < 0.4) {
+        defender.counters.cyStim = 1;
+        defender.spdMul *= 1.25;
+        heal(n, defender, Math.round(defender.maxHp * 0.25), '义体兴奋剂');
+        pushFx(n, { type: 'status', target, text: '义体兴奋剂生效！攻速 +25%', color: '#22d3ee', big: true });
+      }
       // 114514 神秘昏睡红茶：自身血量尾数含 114 / 51 / 14 → 爆 19 金币
       if (n.specials.includes('cx_114514_tea') && defender.hp > 0 && /(114|51|14)$/.test(String(defender.hp))) {
         n.goldGained += 19;
@@ -837,22 +1184,52 @@ function attemptHit(
   }
   if (defender.isPlayer) {
     gainEnergy(n, n.energyPerHit);
-    // v2.0 规则献祭流 & 反伤装备统一结算（即便伤害被护盾吸收，只要有护盾或反伤触发一样反弹）
+    // 魔镜反弹：首次受击反弹 150% 真伤
+    if (attacker === n.enemy && attacker.hp > 0 && preShieldDmg > 0 && defender.counters.mirrorArmed) {
+      delete defender.counters.mirrorArmed;
+      trueDamage(n, attacker, Math.max(1, Math.round(preShieldDmg * 1.5)), '魔镜反弹', '#e879f9');
+      pushFx(n, { type: 'shake', target: 'enemy' });
+    }
+    // 规则献祭流 & 反伤装备统一结算（即便伤害被护盾吸收，只要有护盾或反伤触发一样反弹）
     if (attacker === n.enemy && attacker.hp > 0 && preShieldDmg > 0) {
       let thorns = 0;
       if (n.synergies.guaitan >= 1) {
         const missingRatio = 1 + GUAITAN_LOW_HP_BONUS * Math.floor((1 - Math.max(0, defender.hp) / defender.maxHp) * 10 + 1e-6);
         thorns += preShieldDmg * GUAITAN_THORNS * missingRatio;
       }
+      if (n.dailyMod === 'daily_thorn_world') thorns += preShieldDmg * 0.2;
       if (n.specials.includes('sg_chain_thorns')) thorns += preShieldDmg * 0.25;
       if (n.specials.includes('ct_blue_cloak')) thorns += preShieldDmg * 0.15;
       if (n.specials.includes('cp_math_thorns')) thorns += effectiveDef(defender) * 0.3 + 10;
       if (n.specials.includes('ct_mirror_thorns')) thorns += 8;
+      // v3.0 新反伤装备
+      if (n.specials.includes('pl_tea_thorns')) {
+        thorns += preShieldDmg * 0.25;
+        if (Math.random() < 0.3) {
+          applyDebuff(n, attacker, { id: 'spd_down', name: '绿茶内耗', kind: 'debuff', remaining: 5, value: -0.2 }, '绿茶内耗！攻速 -20%');
+        }
+      }
+      if (n.specials.includes('ap_scrap_thorns')) thorns += effectiveDef(defender) * 0.35 + 12;
+      if (n.specials.includes('cy_ice_thorns')) {
+        thorns += preShieldDmg * 0.22;
+        if (Math.random() < 0.25) {
+          attacker.gauge = Math.max(0, attacker.gauge - 20);
+          pushFx(n, { type: 'status', target: 'enemy', text: '黑冰推条 -20', color: '#22d3ee' });
+        }
+      }
+      if (n.specials.includes('ft_spindle_thorns')) {
+        thorns += preShieldDmg * 0.25;
+        if (Math.random() < 0.25) {
+          attacker.stunTimer = Math.max(attacker.stunTimer, 0.7);
+          pushFx(n, { type: 'status', target: 'enemy', text: '纺锤催眠 0.7 秒', color: '#a78bfa' });
+        }
+      }
       if (thorns > 0) {
         if (n.specials.includes('ct_void_thorns') && hadShield) thorns *= 2;
         if (n.specials.includes('cx_luck_charm') && defender.hp / defender.maxHp < 0.4) thorns *= 2;
         const tDmg = Math.max(1, Math.round(thorns));
         trueDamage(n, attacker, tDmg, '反伤', '#fb7185');
+        triggerGuaitanComboOnEnemy(n);
       }
     }
     if (n.specials.includes('ct_bell_echo')) {
@@ -870,12 +1247,19 @@ function attemptHit(
         const truck = Math.max(1, Math.round(effectiveAtk(defender) * 2.5 - effectiveDef(n.enemy) * 0.6));
         n.enemy.hp = Math.max(0, n.enemy.hp - truck);
         n.damageDealt += truck;
+        if (truck > n.maxSingleHit) n.maxSingleHit = truck;
         pushFx(n, { type: 'ult', target: 'enemy', text: '🚚 大运重卡创飞！', color: '#ffe14d', big: true });
         pushFx(n, { type: 'float', target: 'enemy', text: `-${truck} 创飞`, color: '#ffe14d', big: true });
         pushFx(n, { type: 'shake', target: 'enemy' });
         return { landed: true, dmg, crit: isCrit };
       }
-      if (n.specials.includes('cheat_death') && !n.cheatDeathUsed) {
+      if (n.specials.includes('cy_backup_revive') && !n.cheatDeathUsed) {
+        n.cheatDeathUsed = true;
+        defender.hp = 1;
+        defender.shield += 25;
+        heal(n, defender, Math.round(defender.maxHp * 0.35), '云端备份');
+        pushFx(n, { type: 'float', target, text: '☁️ 云端意识备份启动！锁血 +25盾', color: '#22d3ee', big: true });
+      } else if (n.specials.includes('cheat_death') && !n.cheatDeathUsed) {
         n.cheatDeathUsed = true;
         defender.hp = 1;
         heal(n, defender, Math.round(defender.maxHp * 0.3));
@@ -982,6 +1366,47 @@ function performUlt(n: CombatState, free: boolean): void {
   if (n.ultId === 'algorithm' && e.hp > 0) {
     applyDebuff(n, e, { id: 'pollution', name: '算法精神污染', kind: 'dot', remaining: 3, value: Math.max(2, Math.round(effectiveAtk(p) * 0.28)), tick: 1 }, '信息茧房！高额精神污染');
   }
+  // v3.0 四把新武器大招附加效果
+  if (n.ultId === 'imperial' && e.hp > 0) {
+    applyDebuff(n, e, { id: 'atk_down', name: '圣旨镇压', kind: 'debuff', remaining: 6, value: -0.2 }, '奉天承运！敌攻 -20%');
+    e.stunTimer = Math.max(e.stunTimer, 1.0);
+  }
+  if (n.ultId === 'nuke_can') {
+    const sac = Math.min(Math.max(0, p.hp - 1), Math.round(p.hp * 0.05));
+    if (sac > 0) p.hp -= sac;
+    if (e.hp > 0) {
+      applyDebuff(n, e, { id: 'radiation', name: '核子辐射', kind: 'dot', remaining: 3, value: Math.max(3, Math.round(effectiveAtk(p) * 0.25)), tick: 1 }, '核子辐射持续灼烧！');
+    }
+  }
+  if (n.ultId === 'sandevistan') {
+    p.gauge = Math.min(GAUGE_MAX, p.gauge + 60);
+    pushFx(n, { type: 'status', target: 'player', text: '时停加速：行动条 +60！', color: '#22d3ee', big: true });
+  }
+  if (n.ultId === 'pumpkin') {
+    p.shield += 25;
+    pushFx(n, { type: 'shield', target: 'player', text: '南瓜护盾 +25', color: '#fb923c' });
+    if (e.hp > 0) {
+      e.stunTimer = Math.max(e.stunTimer, 1.2);
+      pushFx(n, { type: 'status', target: 'enemy', text: '被南瓜重卡撞晕 1.2 秒！', color: '#ff9f1c', big: true });
+    }
+  }
+  // 出身：抽象带货主播 — 大招追加 25 真伤 + 8 货币 + 弹幕
+  if (n.origin === 'streamer') {
+    n.goldGained += 8;
+    danmaku(n, 4, ['三二一上链接！', '家人们把强打在公屏上', '榜一大哥打赏 +8', '带货大招！']);
+    if (e.hp > 0) trueDamage(n, e, 25, '流量带货', '#ff6ec7');
+  }
+  // 赛博高僧念珠：大招叠层功德圆满 + 回 10% 血
+  if (n.specials.includes('cx_cyber_monk_beads')) {
+    p.counters.monkStacks = (p.counters.monkStacks ?? 0) + 1;
+    heal(n, p, Math.round(p.maxHp * 0.1), '功德圆满');
+    pushFx(n, { type: 'status', target: 'player', text: `功德圆满 ×${p.counters.monkStacks}（全伤 +${p.counters.monkStacks * 15}%）`, color: '#ffe14d' });
+  }
+  // 脑内摇滚幽灵：大招追加 120% 摇滚怒吼
+  if (n.companion?.id === 'cy_johnny' && e.hp > 0) {
+    attemptHit(n, p, e, 1.2, '摇滚怒吼', { color: '#ff4d4f', isExtra: true });
+    danmaku(n, 3, ['烧掉这座塔！', '武侍乐队永不熄灭', 'ROCK ON!']);
+  }
   if (n.specials.includes('cp_offer_shield')) {
     p.shield += Math.round(p.maxHp * 0.2);
     heal(n, p, Math.round(p.maxHp * 0.1), '保底Offer');
@@ -1033,6 +1458,147 @@ export function fleeCombat(c: CombatState): CombatState {
   n.phase = 'fled';
   pushFx(n, { type: 'ult', target: 'player', text: '溜了溜了～', color: '#4ade80', big: true });
   return n;
+}
+
+/** 战斗中使用随身梗道具（含 12 种道具效果、童话药剂联动、半血嘴炮与胜负判定） */
+export function useConsumableInCombat(
+  c: CombatState,
+  id: ConsumableId,
+): { combat: CombatState; permHp?: number; permAtk?: number; log: string } {
+  if (c.phase !== 'running') {
+    return { combat: c, log: '当前无法使用随身道具。' };
+  }
+  const def = getConsumable(id);
+  const name = def?.name ?? id;
+  const n = clone(c);
+  const p = n.player;
+  const e = n.enemy;
+  n.usedConsumables += 1;
+
+  let permHp: number | undefined;
+  let permAtk: number | undefined;
+  let log = `🎒 使用「${name}」！`;
+
+  // 童话药剂遗物联动：每次使用消耗品额外回复 12 HP
+  if (n.specials.includes('ft_potion_heal')) {
+    heal(n, p, 12, '童话药剂');
+  }
+
+  switch (id) {
+    case 'cons_americano': {
+      const amt = Math.round(p.maxHp * 0.3);
+      heal(n, p, amt, '冰美式续命');
+      gainEnergy(n, 25);
+      log = `☕ 痛饮「${name}」：回复 ${amt} HP，大招能量 +25！`;
+      break;
+    }
+    case 'cons_v50_bucket': {
+      const amt = Math.round(p.maxHp * 0.45);
+      heal(n, p, amt, '全家桶回血');
+      p.atk += 2;
+      permAtk = 2;
+      pushFx(n, { type: 'status', target: 'player', text: '永久 ATK +2！', color: '#ff9f1c', big: true });
+      log = `🍗 炫完「${name}」：回复 ${amt} HP，永久 ATK +2！`;
+      break;
+    }
+    case 'cons_coffee_bean': {
+      p.maxHp += 15;
+      heal(n, p, 15, '咖啡豆觉醒');
+      permHp = 15;
+      pushFx(n, { type: 'status', target: 'player', text: '永久最大 HP +15！', color: '#4ade80', big: true });
+      log = `🫘 干嚼「${name}」：永久最大 HP +15 并回复 15 HP！`;
+      break;
+    }
+    case 'cons_keyboard_bomb': {
+      const dmg = Math.round(35 + effectiveAtk(p) * 1.8);
+      trueDamage(n, e, dmg, '键盘炸弹', '#ff4d4f');
+      if (e.hp > 0) e.stunTimer = Math.max(e.stunTimer, 1.2);
+      pushFx(n, { type: 'shake', target: 'enemy' });
+      danmaku(n, 3, ['青轴起爆！', '键帽乱飞', '代码全删']);
+      log = `💣 投出「${name}」：造成 ${dmg} 真伤并眩晕敌人 1.2 秒！`;
+      break;
+    }
+    case 'cons_uno_reverse': {
+      p.statuses = p.statuses.filter((s) => s.kind === 'buff');
+      p.stunTimer = 0;
+      p.blockNext = true;
+      p.counters.unoReverse = 1;
+      pushFx(n, { type: 'ult', target: 'player', text: '🔄 UNO 反转就绪！', color: '#ffe14d', big: true });
+      log = `🔄 亮出「${name}」：净化负面状态，下次敌袭将 200% 反成真伤！`;
+      break;
+    }
+    case 'cons_pdd_scissors': {
+      const pct = n.isBoss ? 0.15 : 0.25;
+      const cut = Math.min(250, Math.max(1, Math.round(e.hp * pct)));
+      const actual = Math.min(cut, Math.max(0, e.hp - 1));
+      if (actual > 0) trueDamage(n, e, actual, '拼多多砍一刀', '#ff4d4f');
+      e.defMul *= 0.75;
+      pushFx(n, { type: 'status', target: 'enemy', text: 'DEF -25%（还差 0.01%！）', color: '#ff9f1c', big: true });
+      pushFx(n, { type: 'shake', target: 'enemy' });
+      log = `✂️ 挥动「${name}」：砍掉敌人 ${actual} HP 且防御 -25%！`;
+      break;
+    }
+    case 'cons_redbull_iv': {
+      p.spdMul *= 1.45;
+      p.atkMul *= 1.25;
+      p.gauge = GAUGE_MAX;
+      pushFx(n, { type: 'status', target: 'player', text: '红牛点滴：攻速 +45% 攻 +25% 立刻行动！', color: '#22d3ee', big: true });
+      log = `💉 挂上「${name}」：攻速 +45%、攻击 +25%，行动条拉满！`;
+      break;
+    }
+    case 'cons_smoke_bomb': {
+      const sh = Math.round(p.maxHp * 0.35);
+      p.shield += sh;
+      p.blockNext = true;
+      e.gauge = Math.max(0, e.gauge - 50);
+      pushFx(n, { type: 'shield', target: 'player', text: `摸鱼烟雾：盾 +${sh} + 免伤`, color: '#4ade80', big: true });
+      pushFx(n, { type: 'status', target: 'enemy', text: '失去目标！推条 -50', color: '#a78bfa' });
+      log = `💨 甩出「${name}」：获得 ${sh} 护盾、免疫下次伤害，敌方行动条 -50！`;
+      break;
+    }
+    case 'cons_muyu_turbo': {
+      n.energy = Math.min(ENERGY_MAX, n.energy + 75);
+      p.shield += 20;
+      pushFx(n, { type: 'shield', target: 'player', text: '木鱼连点：能量 +75 盾 +20', color: '#ffe14d', big: true });
+      danmaku(n, 4, ['功德 +999', '木鱼连点中', '阿弥陀佛', '赛博超度']);
+      log = `🪵 启动「${name}」：大招能量 +75，护盾 +20！`;
+      break;
+    }
+    case 'cons_dice_reroll': {
+      p.critBonus += 0.35;
+      p.critDmg += 0.4;
+      p.statuses = p.statuses.filter((s) => s.kind === 'buff');
+      p.stunTimer = 0;
+      pushFx(n, { type: 'status', target: 'player', text: '改命成功：暴击 +35% 暴伤 +40%！', color: '#ffe14d', big: true });
+      log = `🎲 掷出「${name}」：净化负面，本场暴击 +35%、暴伤 +40%！`;
+      break;
+    }
+    case 'cons_hot_search': {
+      applyDebuff(n, e, { id: 'social_death', name: '热搜社死', kind: 'debuff', remaining: 8, value: 0.15 }, '全网社死！易伤 +15%');
+      applyDebuff(n, e, { id: 'atk_down', name: '公关危机', kind: 'debuff', remaining: 8, value: -0.25 }, '攻击 -25%');
+      applyDebuff(n, e, { id: 'def_down', name: '人设崩塌', kind: 'debuff', remaining: 8, value: -0.3 }, '防御 -30%');
+      applyDebuff(n, e, { id: 'pollution', name: '热搜网暴', kind: 'dot', remaining: 4, value: Math.max(2, Math.round(effectiveAtk(p) * 0.22)), tick: 1 }, '持续精神污染！');
+      e.stunTimer = Math.max(e.stunTimer, 1.5);
+      danmaku(n, 6, ['热搜第一！', '吃瓜群众赶来', '这就塌房了？', '已截图留证', '全网围观', '公关部连夜加班']);
+      log = `🔥 购买「${name}」：敌人陷入全网社死与强效精神污染，眩晕 1.5 秒！`;
+      break;
+    }
+    case 'cons_grass_boat': {
+      for (let i = 0; i < 3 && e.hp > 0; i++) {
+        attemptHit(n, p, e, 0.6, '草船流矢', { color: '#4ade80', isExtra: true });
+      }
+      const lootGold = 20 + 5 * n.floor;
+      n.goldGained += lootGold;
+      pushFx(n, { type: 'float', target: 'enemy', text: `+${lootGold} 货币`, color: '#ffe14d', big: true });
+      log = `⛵ 放出「${name}」：连射 3 箭并顺走 ${lootGold} 货币！`;
+      break;
+    }
+  }
+
+  n.lastLine = log;
+  triggerMidIfDue(n);
+  checkEnd(n);
+  return { combat: n, permHp, permAtk, log };
 }
 
 /** 战中嘴炮抉择 */
@@ -1110,11 +1676,12 @@ function followUps(n: CombatState): void {
   const p = n.player;
   const e = n.enemy;
   if (e.hp <= 0) return;
-  if (n.specials.includes('ai_followup')) attemptHit(n, p, e, 0.4, 'AI代打', { color: '#22d3ee' });
-  if (e.hp > 0 && n.specials.includes('ai_clicker') && Math.random() < 0.15) attemptHit(n, p, e, 0.5, '自动点击', { color: '#22d3ee' });
+  if (n.specials.includes('ai_followup')) attemptHit(n, p, e, 0.4, 'AI代打', { color: '#22d3ee', isFollowUp: true });
+  if (e.hp > 0 && n.specials.includes('ai_clicker') && Math.random() < 0.15) attemptHit(n, p, e, 0.5, '自动点击', { color: '#22d3ee', isFollowUp: true });
   if (e.hp > 0 && n.specials.includes('grandpa_ring')) attemptHit(n, p, e, 0.5, '桀桀桀', { color: '#a78bfa' });
-  if (e.hp > 0 && n.synergies.kaigua >= 1 && Math.random() < KAIGUA_COMBO_CHANCE) {
-    attemptHit(n, p, e, KAIGUA_COMBO_MULT, '二次连击', { color: '#22d3ee' });
+  const kaiguaChance = KAIGUA_COMBO_CHANCE + (n.combos.includes('combo_dugou_kaigua') ? 0.15 : 0);
+  if (e.hp > 0 && n.synergies.kaigua >= 1 && Math.random() < kaiguaChance) {
+    attemptHit(n, p, e, KAIGUA_COMBO_MULT, '二次连击', { color: '#22d3ee', isFollowUp: true });
     pushFx(n, { type: 'float', target: 'enemy', text: '双重打击！', color: '#22d3ee', big: true });
   }
   if (e.hp > 0 && n.companion?.id === 'sword_spirit') {
@@ -1145,6 +1712,30 @@ function followUps(n: CombatState): void {
     attemptHit(n, p, e, 0.4, '触手拍击', { color: '#a78bfa' });
     if (Math.random() < 0.25) heal(n, p, 4, '触手汲取');
   }
+  // v3.0 新跟班追加攻击
+  if (e.hp > 0 && n.companion?.id === 'pl_cuiguo' && Math.random() < 0.35) {
+    attemptHit(n, p, e, 0.55, '翠果掌嘴', { color: '#ff6ec7' });
+    if (e.hp > 0) applyDebuff(n, e, { id: 'atk_down', name: '被扇懵了', kind: 'debuff', remaining: 4, value: -0.1 }, '翠果打烂她的嘴！敌攻 -10%');
+    companionSay(n, '奴婢遵命！啪！');
+  }
+  if (e.hp > 0 && n.companion?.id === 'ap_dogmeat') {
+    attemptHit(n, p, e, 0.45, '机械撕咬', { color: '#ff9f1c' });
+    if (Math.random() < 0.2) {
+      n.goldGained += 3;
+      pushFx(n, { type: 'float', target: 'enemy', text: '狗肉叼来 +3 货币', color: '#ffe14d' });
+    }
+  }
+  if (e.hp > 0 && n.companion?.id === 'ft_pinocchio') {
+    const lies = ((p.counters.pinocchioLies ?? 0) + 1) % 3;
+    p.counters.pinocchioLies = lies;
+    if (lies === 0) {
+      trueDamage(n, e, effectiveAtk(p) * 1.4, '长鼻子戳击', '#ffe14d');
+      if (e.hp > 0) e.stunTimer = Math.max(e.stunTimer, 0.6);
+      companionSay(n, '我发誓我没摸鱼！（鼻子暴长 3 米）');
+    } else {
+      pushFx(n, { type: 'float', target: 'player', text: `鼻子伸长 ${lies}/3`, color: '#ffe14d' });
+    }
+  }
 }
 
 /** 每次玩家行动后结算的成长 / 跟班 / 赌狗效果 */
@@ -1160,11 +1751,56 @@ function afterPlayerAction(n: CombatState): void {
     p.counters.kaigua = (p.counters.kaigua ?? 0) + 1;
     pushFx(n, { type: 'status', target: 'player', text: `外挂叠层 ×${p.counters.kaigua} 全属性 +6%`, color: '#22d3ee' });
   }
+  // 赛博黑客出身：每第 3 次行动代码穿透真伤
+  if (n.origin === 'hacker' && p.actionCount % 3 === 0 && e.hp > 0 && n.phase === 'running') {
+    trueDamage(n, e, Math.max(1, Math.round(effectiveAtk(p) * 0.6)), '代码穿透', '#22d3ee');
+  }
+  // v3.0 行动后装备特效
+  if (n.specials.includes('ap_duct_tape') && n.phase === 'running') {
+    heal(n, p, 4, '万能胶');
+    p.shield += 6;
+  }
+  if (n.specials.includes('ft_bean_growth') && p.actionCount % 2 === 0 && n.phase === 'running') {
+    const st = p.counters.beanGrowth ?? 0;
+    if (st < 5) {
+      p.counters.beanGrowth = st + 1;
+      p.maxHp += 10;
+      p.atkMul *= 1.05;
+      heal(n, p, 10, '魔豆疯长');
+      pushFx(n, { type: 'status', target: 'player', text: `魔豆成长 ×${st + 1}`, color: '#4ade80' });
+    }
+  }
+  if (n.specials.includes('cx_bug_patch') && p.actionCount % 3 === 0 && n.phase === 'running') {
+    const badIdx = p.statuses.findIndex((s) => s.kind !== 'buff');
+    if (badIdx >= 0) p.statuses.splice(badIdx, 1);
+    heal(n, p, Math.max(1, Math.round(p.maxHp * 0.08)), '热修复');
+  }
+  // v3.0 新跟班周期效果
+  if (n.companion?.id === 'pl_doctor_cat' && p.actionCount % 2 === 0 && n.phase === 'running') {
+    heal(n, p, Math.max(1, Math.round(p.maxHp * 0.06)), '太医把脉');
+    const badIdx = p.statuses.findIndex((s) => s.kind !== 'buff');
+    if (badIdx >= 0) p.statuses.splice(badIdx, 1);
+    companionSay(n, '喵，脉象显示你缺顿小鱼干');
+  }
+  if (n.companion?.id === 'ap_bot' && p.actionCount % 3 === 0 && n.phase === 'running') {
+    p.shield += 12;
+    pushFx(n, { type: 'shield', target: 'player', text: '铁罐补盾 +12', color: '#22d3ee' });
+    if (e.hp > 0) attemptHit(n, p, e, 0.6, '铁罐激光', { color: '#22d3ee', isExtra: true });
+  }
+  if (n.companion?.id === 'cy_drone' && p.actionCount % 2 === 0 && e.hp > 0 && n.phase === 'running') {
+    e.gauge = Math.max(0, e.gauge - 18);
+    applyDebuff(n, e, { id: 'def_down', name: '防御漏洞', kind: 'debuff', remaining: 4, value: -0.2 }, '无人机扫描：推条 -18 敌防 -20%');
+    companionSay(n, '漏洞已定位，正在推条！');
+  }
   // 玄学赌狗 3 件套：天选欧皇
   if (n.synergies.dugou >= 2 && Math.random() < DUGOU_LUCKY_CHANCE && n.phase === 'running') {
     pushFx(n, { type: 'ult', target: 'player', text: '🌟 天选欧皇！', color: '#ffe14d', big: true });
     if (Math.random() < 0.5 && e.hp > 0) {
       performUlt(n, true);
+      if (n.combos.includes('combo_dugou_kaigua')) {
+        n.goldGained += 12;
+        pushFx(n, { type: 'float', target: 'player', text: '外挂欧皇 +12 货币', color: '#facc15', big: true });
+      }
     } else {
       heal(n, p, Math.round(p.maxHp * 0.2), '欧皇回血');
     }
@@ -1245,6 +1881,24 @@ function playerAct(n: CombatState): void {
   n.companion && (n.companion.counter = p.actionCount);
   pushFx(n, { type: 'lunge', target: 'player' });
 
+  // 狗狗币每回合开盘暴涨 / 暴跌
+  if (n.specials.includes('cx_doge_coin')) {
+    if (Math.random() < 0.5) {
+      p.counters.dogeState = 1;
+      n.goldGained += 4;
+      pushFx(n, { type: 'status', target: 'player', text: '📈 狗狗币暴涨！本回合攻 +40% 且 +4 货币', color: '#4ade80' });
+    } else {
+      p.counters.dogeState = -1;
+      p.shield += 15;
+      pushFx(n, { type: 'shield', target: 'player', text: '📉 狗狗币暴跌！攻 -15% 得 15 护盾', color: '#fb7185' });
+    }
+  }
+  // 宫廷养颜汤：前 2 回合每回合回 4 HP
+  if (n.specials.includes('pl_soup_heal') && p.actionCount <= 2) {
+    heal(n, p, 4, '宫廷补汤');
+  }
+  if (n.dailyMod === 'daily_chaos_max') danmaku(n, 1);
+
   // 废柴女神的祝福围巾：偶尔把自己绊倒
   if (n.specials.includes('goddess_scarf') && Math.random() < 0.08) {
     pushFx(n, { type: 'status', target: 'player', text: '被祝福围巾绊倒了！跳过行动', color: '#ff6ec7', big: true });
@@ -1270,14 +1924,41 @@ function playerAct(n: CombatState): void {
       n.goldGained += 3;
       pushFx(n, { type: 'float', target: 'enemy', text: '+3 货币', color: '#ffe14d' });
     }
-    const pollutionChance = n.specials.includes('ult_charge') ? 0.4 : n.synergies.chouxiang >= 1 ? 0.3 : 0;
+    if (n.specials.includes('ap_cap_magnet') && Math.random() < 0.2) {
+      n.goldGained += 3;
+      pushFx(n, { type: 'float', target: 'enemy', text: '磁铁吸金 +3 货币', color: '#ffe14d' });
+    }
+    if (n.specials.includes('cy_hack_steal') && Math.random() < 0.25) {
+      n.goldGained += 5;
+      applyDebuff(n, e, { id: 'def_down', name: '钱包被黑', kind: 'debuff', remaining: 5, value: -0.1 }, '黑入钱包 +5 货币 敌防 -10%');
+    }
+    if (n.specials.includes('ap_crowbar_break') && p.actionCount % 3 === 0 && e.hp > 0) {
+      e.stunTimer = Math.max(e.stunTimer, 0.8);
+      pushFx(n, { type: 'status', target: 'enemy', text: '物理学圣剑砸晕 0.8 秒！', color: '#ff9f1c' });
+    }
+    if (n.specials.includes('cy_mantis_bleed') && Math.random() < 0.35 && e.hp > 0) {
+      applyDebuff(n, e, { id: 'mantis_bleed', name: '义体撕裂', kind: 'dot', remaining: 3, value: Math.max(1, Math.round(effectiveAtk(p) * 0.2)), tick: 1 }, '义体撕裂流血！');
+      attemptHit(n, p, e, 0.35, '螳螂刀补斩', { color: '#ff4d4f', isExtra: true, isFollowUp: true });
+    }
+    const pollutionChance = n.specials.includes('ult_charge')
+      ? 0.4
+      : n.specials.includes('pl_incense_dot')
+        ? 0.35
+        : n.synergies.chouxiang >= 1
+          ? 0.3
+          : 0;
     if (pollutionChance > 0 && Math.random() < pollutionChance && !e.statuses.some((s) => s.id === 'pollution')) {
-      applyDebuff(n, e, { id: 'pollution', name: '精神污染', kind: 'dot', remaining: 3, value: Math.max(1, Math.round(p.atk * 0.15)), tick: 1 }, '精神污染！');
+      applyDebuff(
+        n,
+        e,
+        { id: 'pollution', name: n.specials.includes('pl_incense_dot') ? '麝香污染' : '精神污染', kind: 'dot', remaining: 3, value: Math.max(1, Math.round(p.atk * 0.15)), tick: 1 },
+        n.specials.includes('pl_incense_dot') ? '麝香精神污染！' : '精神污染！',
+      );
     }
     // 满级勇者的休闲卫衣：首次行动必连击
     if (p.counters.forceCombo) {
       delete p.counters.forceCombo;
-      attemptHit(n, p, e, KAIGUA_COMBO_MULT, '休闲连击', { color: '#22d3ee' });
+      attemptHit(n, p, e, KAIGUA_COMBO_MULT, '休闲连击', { color: '#22d3ee', isFollowUp: true });
     }
     // ----- v1.3 混沌装备：普攻钩子 -----
     // 67 魔咒手势：25% 双手掂量 → 67 点真伤 + 眩晕 1 回合
@@ -1390,7 +2071,9 @@ function enemyAct(n: CombatState): void {
   // 规则献祭 3 件套：敌人每次出手承受 18% 玩家攻击力的真实反噬
   if (n.synergies.guaitan >= 2 && e.hp > 0) {
     trueDamage(n, e, Math.max(1, Math.round(effectiveAtk(p) * GUAITAN_BACKLASH_PCT)), '规则反噬', '#fb7185');
+    triggerGuaitanComboOnEnemy(n);
   }
+  triggerMidIfDue(n);
   checkEnd(n);
 }
 
@@ -1434,8 +2117,16 @@ export function tickCombat(c: CombatState, dt: number): CombatState {
           s.tick += 1;
           const dmg = Math.max(1, Math.round(s.value ?? 0));
           u.hp = Math.max(0, u.hp - dmg);
-          pushFx(n, { type: 'float', target: u.isPlayer ? 'player' : 'enemy', text: `-${dmg} 精神污染`, color: '#a78bfa' });
-          if (!u.isPlayer) n.damageDealt += dmg;
+          if (u.isPlayer && dmg > 0) n.tookDamage = true;
+          pushFx(n, { type: 'float', target: u.isPlayer ? 'player' : 'enemy', text: `-${dmg} ${s.name}`, color: '#a78bfa' });
+          if (!u.isPlayer) {
+            n.damageDealt += dmg;
+            if (dmg > n.maxSingleHit) n.maxSingleHit = dmg;
+            // 双羁绊：AI 键政机器人 — 敌方精神污染每跳 +3 能量
+            if (s.id === 'pollution' && n.combos.includes('combo_chouxiang_kaigua')) {
+              gainEnergy(n, 3);
+            }
+          }
         }
       }
     }
@@ -1461,6 +2152,32 @@ export function tickCombat(c: CombatState, dt: number): CombatState {
       attemptHit(n, n.player, n.enemy, n.specials.includes('cx_overalls') ? 2.2 : 1.8, '铁山靠', { color: '#ff9f1c' });
       pushFx(n, { type: 'shake', target: 'enemy' });
       danmaku(n, 2, ['铁山靠！', '你干嘛~哎哟']);
+      checkEnd(n);
+      if (n.phase !== 'running') return n;
+    }
+  }
+
+  // 废土太阳能充能板：每 4 秒自动 +15 能量
+  if (n.specials.includes('ap_solar_charge')) {
+    n.player.counters.solarT = (n.player.counters.solarT ?? 0) + dt;
+    if (n.player.counters.solarT >= 4) {
+      n.player.counters.solarT -= 4;
+      gainEnergy(n, 15);
+      pushFx(n, { type: 'status', target: 'player', text: '☀️ 太阳能充能 +15', color: '#ffe14d' });
+    }
+  }
+
+  // 广场舞大妈音箱：每 3 秒轰出 110% 魔音 + 降敌攻 10% + 弹幕
+  if (n.specials.includes('cx_dama_speaker') && n.enemy.hp > 0) {
+    n.player.counters.damaT = (n.player.counters.damaT ?? 0) + dt;
+    if (n.player.counters.damaT >= 3) {
+      n.player.counters.damaT -= 3;
+      attemptHit(n, n.player, n.enemy, 1.1, '广场舞魔音', { color: '#ff6ec7', isExtra: true });
+      if (n.enemy.hp > 0) {
+        applyDebuff(n, n.enemy, { id: 'atk_down', name: '魔音贯耳', kind: 'debuff', remaining: 4, value: -0.1 }, '苍茫的天涯！敌攻 -10%');
+      }
+      danmaku(n, 3, ['最炫民族风！', '阿姨别放了', '分贝超标警告']);
+      triggerMidIfDue(n);
       checkEnd(n);
       if (n.phase !== 'running') return n;
     }

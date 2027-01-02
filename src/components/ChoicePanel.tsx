@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
-import { ChevronDown, Compass, Zap } from 'lucide-react';
+import { ChevronDown, Compass, RefreshCw, Zap } from 'lucide-react';
 import type { EventChoice, ItemGrant } from '../engine/types';
+import { CONSUMABLE_MAX, RARITY_COLORS, RARITY_NAMES } from '../engine/config';
 import { useGameStore } from '../store/useGameStore';
 import { getItem } from '../data/items';
+import { getConsumable } from '../data/consumables';
 import { getWorld, healSpriteOf } from '../data/worlds';
-import { grantBaseId, grantSellPrice, shopPriceOf } from '../engine/loot';
+import { grantBaseId, grantSellPrice, hasShopDiscount, shopDiscountFactor, shopPriceOf } from '../engine/loot';
+import { shopRerollCost } from '../engine/runActions';
 import { STAT_NAMES, choiceAvailable, choiceHidden } from '../engine/eventEngine';
 import ItemCard from './ItemCard';
 import SpriteView from '../render/SpriteView';
@@ -39,20 +41,6 @@ function GrantCard({ grant, compact, dense, maxLines, onClick }: { grant: ItemGr
   if (!base || !grant) return null;
   const instance = grant.kind === 'equipment' ? grant.instance : null;
   return <ItemCard base={base} instance={instance} compact={compact} dense={dense} maxLines={maxLines} onClick={onClick} />;
-}
-
-/** 媒体查询（窄屏适配：商店改 4 列紧凑卡） */
-function useMediaQuery(query: string): boolean {
-  const [match, setMatch] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches);
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia(query);
-    const onChange = () => setMatch(mq.matches);
-    onChange();
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, [query]);
-  return match;
 }
 
 /** 选项提示标签：检定概率 / 货币 / 遗物解锁 */
@@ -92,10 +80,10 @@ export default function ChoicePanel() {
   const chooseMidBattle = useGameStore((s) => s.chooseMidBattle);
   const chooseEvent = useGameStore((s) => s.chooseEvent);
   const buyShop = useGameStore((s) => s.buyShop);
+  const rerollShop = useGameStore((s) => s.rerollShop);
   const leaveShop = useGameStore((s) => s.leaveShop);
   const flee = useGameStore((s) => s.flee);
   const outro = useGameStore((s) => s.outro);
-  const narrow = useMediaQuery('(max-width: 399px)');
 
   const phase = run?.phase ?? 'explore';
   const height = PANEL_HEIGHT[phase] ?? '104px';
@@ -222,48 +210,91 @@ export default function ChoicePanel() {
       </div>
     );
   } else if (run && phase === 'shop') {
-    const discount = run.shopOffers.length > 0 && shopPriceOf(100, run.player) !== 100;
+    const priceOpts = { heat: run.heat, dailyMod: run.dailyMod };
+    const hasDisc = hasShopDiscount(run.player);
+    const discPct = Math.round(shopDiscountFactor(run.player) * 100);
+    const halfDay = run.dailyMod === 'daily_half_shop';
+    const rerollCost = shopRerollCost(run);
+    const freeRerolls = run.player.shopRerollsLeft ?? 0;
+    const canReroll = freeRerolls > 0 || run.player.gold >= rerollCost;
+    const consFull = run.player.consumables.length >= CONSUMABLE_MAX;
+
     body = (
       <div className="flex h-full flex-col gap-1 px-2 py-1.5">
-        <div className="flex shrink-0 items-center justify-between text-[11px] font-bold">
-          <span className="text-neon-cyan">🛒 {world.shopName} · 概不退换</span>
-          <span className="text-neon-yellow">
-            {world.currencyEmoji} {run.player.gold}
-            {discount && <span className="ml-1 text-neon-green">8 折</span>}
-          </span>
+        <div className="flex shrink-0 items-center justify-between gap-1.5 text-[11px] font-bold">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-neon-cyan">🛒 {world.shopName}</span>
+            <span className="shrink-0 text-neon-yellow">
+              {world.currencyEmoji} {run.player.gold}
+            </span>
+            {halfDay && <span className="shrink-0 bg-neon-green px-1 text-[9px] font-black text-[#0d0d14]">5 折日</span>}
+            {hasDisc && <span className="shrink-0 bg-abyss-700 px-1 text-[9px] text-neon-green">{discPct === 75 ? '75折' : '8折'}</span>}
+          </div>
+          <button
+            type="button"
+            disabled={!canReroll}
+            onClick={rerollShop}
+            title={freeRerolls > 0 ? `使用免费刷新券刷新货架（剩余 ${freeRerolls} 次）` : `花费 ${rerollCost} ${world.currency}刷新货架`}
+            className={`px-btn flex h-7 shrink-0 items-center gap-1 px-1.5 text-[10px] font-black ${
+              freeRerolls > 0 ? 'bg-neon-green text-[#0d0d14]' : canReroll ? 'bg-abyss-600 text-neon-cyan' : 'bg-abyss-700 text-[#6b7590]'
+            }`}
+          >
+            <RefreshCw size={11} />
+            <span>🔄 刷新</span>
+            <span>{freeRerolls > 0 ? `免费×${freeRerolls}` : `💰 ${rerollCost}`}</span>
+          </button>
         </div>
-        {/* 货架：窄屏 4 列单行紧凑卡；宽屏 2×2。高度不够时在货架内滚动，不遮挡底部按钮 */}
-        <div className="px-scroll grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-1.5 overflow-y-auto max-[399px]:grid-cols-4">
+        {/* 货架：2 列紧凑网格，支持装备 / 遗物 / 随身道具 / 回血 / 能量饮料，高度不够时内部滚动 */}
+        <div className="px-scroll grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
           {run.shopOffers.map((o) => {
-            const price = shopPriceOf(o.price, run.player);
+            const price = shopPriceOf(o.price, run.player, priceOpts);
             const disabled = o.sold || run.player.gold < price;
             const grant: ItemGrant | null = o.item ? { kind: 'equipment', instance: o.item } : o.relicId ? { kind: 'relic', relicId: o.relicId } : null;
+            const cons = o.kind === 'consumable' ? getConsumable(o.consumableId) : null;
+            const consRc = cons ? RARITY_COLORS[cons.rarity] : '#d4d4d8';
             return (
               <button
                 key={o.id}
                 disabled={disabled}
                 onClick={() => buyShop(o.id)}
-                className={`px-btn px-corners relative flex flex-col justify-center gap-1 bg-abyss-700 p-1 text-left ${o.sold ? 'opacity-50' : ''} ${disabled ? '' : 'hover:brightness-110'}`}
+                className={`px-btn px-corners relative flex flex-col justify-between gap-1 bg-abyss-700 p-1 text-left ${o.sold ? 'opacity-50' : ''} ${disabled ? '' : 'hover:brightness-110'}`}
               >
                 {grant ? (
                   <div className="min-h-0 flex-1 [&>div]:h-full [&>div]:!border-0 [&>div]:!bg-transparent [&>div]:!p-0">
-                    <GrantCard grant={grant} compact dense={narrow} maxLines={2} />
+                    <GrantCard grant={grant} compact maxLines={2} />
+                  </div>
+                ) : cons ? (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-0.5 text-center">
+                    <div className="shrink-0 border-2 bg-abyss-950 p-0.5" style={{ borderColor: consRc }}>
+                      <SpriteView id={cons.spriteId} size={32} />
+                    </div>
+                    <div className="line-clamp-1 w-full text-[11px] font-bold leading-tight" style={{ color: consRc }}>
+                      {cons.name}
+                    </div>
+                    <div className="text-[9px] font-bold leading-tight text-neon-cyan">
+                      {RARITY_NAMES[cons.rarity]}·随身道具{cons.usableInExplore ? '·通用' : '·仅战'}
+                    </div>
+                    <div className="line-clamp-2 text-[9px] leading-tight text-[#b8c0d8]">{cons.desc}</div>
                   </div>
                 ) : (
                   <div className="flex flex-1 flex-col items-center justify-center gap-0.5 text-center">
-                    <SpriteView id={o.spriteId} size={narrow ? 28 : 32} />
+                    <SpriteView id={o.spriteId} size={32} />
                     <div className="text-[11px] font-bold leading-tight text-neon-green">{o.label}</div>
-                    {!narrow && <div className="text-[10px] leading-tight text-[#b8c0d8]">{o.desc}</div>}
+                    <div className="line-clamp-2 text-[10px] leading-tight text-[#b8c0d8]">{o.desc}</div>
                   </div>
                 )}
-                <div className={`shrink-0 py-0.5 text-center text-[12px] font-black ${o.sold ? 'bg-[#3a3f55] text-[#8a90a8]' : 'bg-neon-yellow text-[#0d0d14]'}`}>
-                  {o.sold ? '已售出' : `${world.currencyEmoji} ${price}`}
+                <div
+                  className={`shrink-0 py-0.5 text-center text-[11px] font-black ${
+                    o.sold ? 'bg-[#3a3f55] text-[#8a90a8]' : cons && consFull ? 'bg-abyss-600 text-neon-orange' : 'bg-neon-yellow text-[#0d0d14]'
+                  }`}
+                >
+                  {o.sold ? '已售出' : cons && consFull ? `栏满(${CONSUMABLE_MAX}/${CONSUMABLE_MAX}) · ${world.currencyEmoji}${price}` : `${world.currencyEmoji} ${price}`}
                 </div>
               </button>
             );
           })}
         </div>
-        <button onClick={leaveShop} className="px-btn flex h-10 shrink-0 items-center justify-center text-[13px] font-bold text-neon-cyan bg-abyss-600">
+        <button onClick={leaveShop} className="px-btn flex h-9 shrink-0 items-center justify-center text-[13px] font-bold text-neon-cyan bg-abyss-600">
           离开{world.shopName}（可再次点击回来）
         </button>
       </div>

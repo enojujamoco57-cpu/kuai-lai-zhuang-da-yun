@@ -25,7 +25,9 @@ export type SfxKind =
   | 'victory'
   | 'bossVictory'
   | 'defeat'
-  | 'companion';
+  | 'companion'
+  | 'consumable'
+  | 'achievement';
 
 interface AudioSettings {
   muted?: boolean;
@@ -221,6 +223,23 @@ export function playSfx(kind: SfxKind): void {
         tone(ac, 'square', 520, 760, 0.09, 0.08, 0.08);
         tone(ac, 'triangle', 659.25, 987.77, 0.2, 0.18, 0.09);
         break;
+      case 'consumable':
+        // 随身道具启动：清脆气泡上扬 + 咔哒激活
+        tone(ac, 'triangle', 380, 760, 0, 0.08, 0.1);
+        tone(ac, 'square', 660, 990, 0.06, 0.07, 0.07);
+        tone(ac, 'triangle', 880, 1174.66, 0.11, 0.12, 0.085);
+        break;
+      case 'achievement': {
+        // 成就解锁：金色五音街机琶音 + 低音和声
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+        notes.forEach((f, i) => {
+          tone(ac, 'square', f, f, i * 0.075, i === 4 ? 0.34 : 0.08, 0.085);
+          if (i === 0 || i === 4) {
+            tone(ac, 'triangle', f / 2, f / 2, i * 0.075, i === 4 ? 0.36 : 0.12, 0.08);
+          }
+        });
+        break;
+      }
     }
   } catch {
     /* ignore audio errors */

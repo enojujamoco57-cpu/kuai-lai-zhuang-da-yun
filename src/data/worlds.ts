@@ -1,5 +1,5 @@
 // =============================================================================
-// 六大位面定义：配色 / 楼层 / Boss / 货币 / 结局 / 大运重卡目的地牌
+// 十大位面定义：配色 / 楼层 / Boss / 货币 / 三十大结局 / 大运重卡目的地牌
 // -----------------------------------------------------------------------------
 // 新增世界：只需在此注册一个 WorldDef（并在 data 层补怪物/装备/事件），
 // 系统自动纳入大运随机池，体验一次后即解锁「定向撞大运」自选。
@@ -268,6 +268,146 @@ export const WORLDS: Record<WorldId, WorldDef> = {
     motto: '如果看见穿蓝衣服的管理员，请立刻假装自己是台饮水机',
     stairsVerb: '乘午夜电梯降至',
   },
+  world_palace: {
+    id: 'world_palace',
+    name: '后宫甄嬛传・大厂冷宫',
+    shortName: '大厂冷宫',
+    tagline: '这福气给你要不要啊？臣妾做不到啊',
+    currency: '宫斗碎银',
+    currencyEmoji: '🏮',
+    accent: '#f43f5e',
+    accentSoft: '#4a1628',
+    fogSprite: 'tile_fog_palace',
+    floorSprite: 'tile_floor_palace',
+    floors: [
+      { id: 1, name: '碎玉轩冷宫', sub: '位分虽低，八卦不少', tint: '#4a1628', intro: '你一睁眼发现自己穿着素净常服跪在碎玉轩门口，牌匾旁贴着大红封条：「季度侍寝绩效待优化」。' },
+      { id: 2, name: '御茶房八卦回廊', sub: '麝香与绿茶齐飞', tint: '#551c36', intro: '雕花长廊里飘来诡异的甜香，各宫娘娘正端着加了料的御茶互相问安，每句话都带着三层阴阳怪气。' },
+      { id: 3, name: '凤仪宫终极汇报厅', sub: '臣妾要告发', tint: '#5c1620', intro: '凤仪宫朱门大开，皇后娘娘端坐凤椅之上，手里攥着一本《六宫年度绩效考核总纲》。' },
+    ],
+    bossId: 'pl_boss_empress',
+    bossPreEventId: 'pl_evt_empress_pre',
+    monsterIds: ['pl_maid', 'pl_eunuch', 'pl_concubine', 'pl_prince', 'pl_doctor', 'pl_empress_guard'],
+    endings: {
+      normal: 'palace_normal',
+      palace_normal: { title: '冷宫摸鱼平安养老', detail: '你靠装病推掉了全年请安，成功在碎玉轩熬到退休。大厂冷宫，体面通关。', hidden: false },
+      palace_empress: { title: '赏赐一丈红・女帝登基', detail: '一巴掌扇碎了皇后的考核总纲，六宫全票推举你当新主子。从此后宫实行双休与带薪请安。', hidden: true },
+      palace_milktea: { title: '御茶房奶茶帝国', detail: '你把御茶房改造成全京城最火的网红奶茶连锁，皇后都得排队领号买多肉葡萄。', hidden: true },
+    },
+    truckSign: '开往：大厂冷宫',
+    bossTaunt: '呦，上次在凤仪宫被本宫罚抄《女戒》的常在？今日怎敢又来献丑？',
+    shopName: '御茶房黑市茶摊',
+    healName: '安神红枣汤',
+    healNameBig: '东阿阿胶燕窝大补盅',
+    drinkName: '太医特调提神茶',
+    chestName: '朱漆赏赐匣',
+    motto: '逆风如解意，容易莫摧残；今天谁卷我，我就赏她一丈红',
+    stairsVerb: '摆驾移步至',
+  },
+  world_apocalypse: {
+    id: 'world_apocalypse',
+    name: '废土拾荒・核平打工区',
+    shortName: '核平废土',
+    tagline: '战争从未改变，加班也是',
+    currency: '瓶盖',
+    currencyEmoji: '☢️',
+    accent: '#eab308',
+    accentSoft: '#3d3414',
+    fogSprite: 'tile_fog_apocalypse',
+    floorSprite: 'tile_floor_apocalypse',
+    floors: [
+      { id: 1, name: '114 号漏风避难所', sub: '辐射值微超，还能打卡', tint: '#3d3414', intro: '避难所铁门吱呀打开，外面黄沙漫天。电子屏闪烁着通知：「末日第 2077 天，请按时上交拾荒 KPI。」' },
+      { id: 2, name: '辐射垃圾山交易站', sub: '瓶盖与核子可乐齐飞', tint: '#4a3216', intro: '废旧汽车搭成的集市里人声鼎沸，垃圾佬们正用盖革计数器给二手午餐肉罐头验真伪。' },
+      { id: 3, name: '囤囤鼠堡垒反应堆', sub: '废土包工头的老巢', tint: '#522014', intro: '巨大的铁皮堡垒里堆满了过期泡面和手纸，废土包工头戴着焊接面罩正清点全区的瓶盖库存。' },
+    ],
+    bossId: 'ap_boss_hoarder',
+    bossPreEventId: 'ap_evt_hoarder_pre',
+    monsterIds: ['ap_radroach', 'ap_scavenger', 'ap_raider', 'ap_mutant', 'ap_turret', 'ap_deathclaw'],
+    endings: {
+      normal: 'apocalypse_normal',
+      apocalypse_normal: { title: '捡够瓶盖体面退隐', detail: '你扛着三麻袋瓶盖和两箱过期午餐肉离开堡垒，在绿洲盖了间免辐射小木屋。废土通关。', hidden: false },
+      apocalypse_fusion: { title: '手搓聚变堆・废土灯火通明', detail: '你用废铁和万能胶手搓出小型可控核聚变反应堆，整个废土一夜通电连上了高速 WiFi。', hidden: true },
+      apocalypse_livestream: { title: '废土荒野带货之王', detail: '你架起大功率电台搞全废土直播秒杀，掠夺者们放下土枪疯狂抢购九块九防辐射口罩。', hidden: true },
+    },
+    truckSign: '开往：核平废土',
+    bossTaunt: '哈哈，上次被我两发废铁炮炸飞的捡破烂的？今天瓶盖带够了没？',
+    shopName: '废土瓶盖黑市站',
+    healName: '临期午餐肉罐头',
+    healNameBig: '冰镇量子核子可乐套餐',
+    drinkName: '抗辐射浓缩液',
+    chestName: '生锈军用补给箱',
+    motto: '只要万能胶缠得够厚，核冬天也能当空调房过',
+    stairsVerb: '钻入防空通道前往',
+  },
+  world_cyber: {
+    id: 'world_cyber',
+    name: '赛博朋克 2077・义体欠费区',
+    shortName: '义体欠费区',
+    tagline: '醒醒，你的义体分期今天到期',
+    currency: '信用点',
+    currencyEmoji: '💳',
+    accent: '#06b6d4',
+    accentSoft: '#123548',
+    fogSprite: 'tile_fog_cyber',
+    floorSprite: 'tile_floor_cyber',
+    floors: [
+      { id: 1, name: '霓虹城中村黑诊所', sub: '义体保修已过三秒', tint: '#123548', intro: '酸雨砸在全息广告牌上，你的义眼弹出红色弹窗：「尊敬的用户，您的左手分期已逾期，即将降频至 15 FPS。」' },
+      { id: 2, name: '催收高架霓虹桥', sub: '黑冰与花呗账单齐飞', tint: '#1e1b4b', intro: '悬浮车从头顶呼啸而过，催收无人机在霓虹雾气中广播着你的信用分。街头黑客正在偷偷蹭巨企 WiFi。' },
+      { id: 3, name: '巨企高塔顶层机房', sub: '最终清算时刻', tint: '#4c1130', intro: '玻璃幕墙外是整座夜之城的霓虹海，全副重装义体的亚当加班锤正捏着你的贷款合同等你签字。' },
+    ],
+    bossId: 'cy_boss_adam',
+    bossPreEventId: 'cy_evt_adam_pre',
+    monsterIds: ['cy_drone_mob', 'cy_corp_sec', 'cy_netrunner', 'cy_cyberpsycho', 'cy_heavy_mech', 'cy_fixer'],
+    endings: {
+      normal: 'cyber_normal',
+      cyber_normal: { title: '还清分期体面销户', detail: '你打爆了催收主机，把义体分期账单清零并顺手给自己刷了个永久保修。夜之城通关。', hidden: false },
+      cyber_burn: { title: '烧毁巨企高塔・夜之城传奇', detail: '你在顶层机房拉响了摇滚全息投影，整栋巨企大厦的服务器化作漫天赛博烟花，你成了街头传说。', hidden: true },
+      cyber_pet: { title: '把巨企 AI 改造成电子宠物', detail: '你给终极防卫 AI 装上了电子木鱼和萌宠插件，曾经统治夜之城的巨企中枢如今天天找你要摸头。', hidden: true },
+    },
+    truckSign: '开往：义体欠费区',
+    bossTaunt: '又见面了，逾期客户。上次拆你一条胳膊没长记性，今天连脑机接口一起回收！',
+    shopName: '地下义体黑诊所',
+    healName: '廉价义体兴奋剂',
+    healNameBig: '军用级纳米修复针剂',
+    drinkName: '超频散热冷却液',
+    chestName: '加密空投数据箱',
+    motto: '高科技，低生活，但至少我的义眼能屏蔽广告弹窗',
+    stairsVerb: '黑入磁浮电梯直达',
+  },
+  world_fairy: {
+    id: 'world_fairy',
+    name: '黑化童话・安徒生打工人集',
+    shortName: '黑化童话',
+    tagline: '从此以后，他们过上了 996 的幸福生活',
+    currency: '童话金币',
+    currencyEmoji: '🍎',
+    accent: '#c084fc',
+    accentSoft: '#3a1d54',
+    fogSprite: 'tile_fog_fairy',
+    floorSprite: 'tile_floor_fairy',
+    floors: [
+      { id: 1, name: '糖果屋违建森林', sub: '每一块饼干都在收租金', tint: '#3a1d54', intro: '你沿着面包屑走进森林，发现七个小矮人正在给黑心矿主写周报，路牌上写着：「十二点前必须下班，否则马车变南瓜。」' },
+      { id: 2, name: '魔豆云端讨薪梯', sub: '云端之上还是甲方', tint: '#1f3f4a', intro: '参天魔豆直插云霄，云朵上飘着无数未结清的童话外包合同，大灰狼正伪装成外婆在门口查考勤。' },
+      { id: 3, name: '魔镜王后黑心城堡', sub: '谁是全服最卷的人', tint: '#4a153b', intro: '水晶大殿里挂满发光的魔镜，恶毒王后举着一颗闪着绿光的「福报毒苹果」朝你露出职业假笑。' },
+    ],
+    bossId: 'ft_boss_queen',
+    bossPreEventId: 'ft_evt_queen_pre',
+    monsterIds: ['ft_dwarf', 'ft_wolf', 'ft_witch', 'ft_gingerbread', 'ft_giant', 'ft_fairy_godmother'],
+    endings: {
+      normal: 'fairy_normal',
+      fairy_normal: { title: '打破魔镜准点下班', detail: '魔镜碎成一地渣，午夜十二点的钟声敲响时你优雅打卡走人。黑化童话通关。', hidden: false },
+      fairy_charter: { title: '童话打工人劳动法宪章', detail: '你联合七个小矮人和姜饼人签下《童话八小时工作制宪章》，从此仙女教母再也不敢半夜收回马车。', hidden: true },
+      fairy_apple_corp: { title: '收购毒苹果集团上市', detail: '你把王后的毒苹果改造成无糖健康果醋并敲钟上市，王后成了你旗下的首席质检顾问。', hidden: true },
+    },
+    truckSign: '开往：黑化童话',
+    bossTaunt: '魔镜告诉我，上次咬了一口毒苹果就躺平的倒霉蛋又来城堡送人头了？',
+    shopName: '糖果屋黑心杂货铺',
+    healName: '小红帽莓果药水',
+    healNameBig: '仙女教母特调恢复浓汤',
+    drinkName: '童话下午茶（提神版）',
+    chestName: '镶钻童话宝匣',
+    motto: '王子与公主的幸福生活，前提是不需要还城堡房贷',
+    stairsVerb: '攀爬魔豆藤蔓前往',
+  },
 };
 
 export const WORLD_IDS: WorldId[] = [
@@ -277,6 +417,10 @@ export const WORLD_IDS: WorldId[] = [
   'world_campus',
   'world_sanguo',
   'world_cthulhu',
+  'world_palace',
+  'world_apocalypse',
+  'world_cyber',
+  'world_fairy',
 ];
 
 /** 回血道具图标 */
@@ -286,6 +430,10 @@ export function healSpriteOf(id: string | null | undefined): string {
   if (id === 'world_campus') return 'it_cp_redbull';
   if (id === 'world_sanguo') return 'it_sg_warm_wine';
   if (id === 'world_cthulhu') return 'it_ct_san_pill';
+  if (id === 'world_palace') return 'it_pl_soup';
+  if (id === 'world_apocalypse') return 'it_ap_spam';
+  if (id === 'world_cyber') return 'it_cy_stim';
+  if (id === 'world_fairy') return 'it_ft_potion';
   return 'it_iced_americano';
 }
 
@@ -296,6 +444,10 @@ export function drinkSpriteOf(id: string | null | undefined): string {
   if (id === 'world_campus') return 'ev_cp_exam';
   if (id === 'world_sanguo') return 'ev_sg_wind';
   if (id === 'world_cthulhu') return 'ev_ct_rules';
+  if (id === 'world_palace') return 'ev_pl_tea';
+  if (id === 'world_apocalypse') return 'ev_ap_nuke';
+  if (id === 'world_cyber') return 'ev_cy_chip';
+  if (id === 'world_fairy') return 'ev_ft_tea';
   return 'ev_vending';
 }
 
@@ -308,7 +460,7 @@ export function floorInfo(worldId: string | null | undefined, floor: number): Fl
   return w.floors[Math.max(0, Math.min(w.floors.length - 1, floor - 1))];
 }
 
-/** 十八大结局（每位面 1 常规 + 2 隐藏） */
+/** 三十大结局（每位面 1 常规 + 2 隐藏） */
 export const ALL_ENDINGS: EndingKind[] = WORLD_IDS.flatMap((w) => {
   const e = WORLDS[w].endings;
   return Object.keys(e).filter((k) => k !== 'normal') as EndingKind[];

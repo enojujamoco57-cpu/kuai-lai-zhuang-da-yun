@@ -7,14 +7,18 @@
 /** 六大羁绊标签：赛博摸鱼 / 红温爆击 / 抽象嘴炮 / 玄学赌狗 / 开挂代打 / 规则献祭 */
 export type SynergyTag = 'moyu' | 'hongwen' | 'chouxiang' | 'dugou' | 'kaigua' | 'guaitan';
 
-/** 六大位面 */
+/** 十大位面 */
 export type WorldId =
   | 'world_corp'
   | 'world_xiuxian'
   | 'world_isekai'
   | 'world_campus'
   | 'world_sanguo'
-  | 'world_cthulhu';
+  | 'world_cthulhu'
+  | 'world_palace'
+  | 'world_apocalypse'
+  | 'world_cyber'
+  | 'world_fairy';
 
 /** 品质稀有度：白 / 蓝 / 紫 / 金 */
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
@@ -147,6 +151,10 @@ export interface EventOutcome {
   nextEventId?: string;
   /** 招募跟班 */
   recruitCompanion?: string;
+  /** 发放指定随身梗道具 */
+  grantConsumableId?: ConsumableId;
+  /** 发放随机随身梗道具 */
+  grantRandomConsumable?: boolean;
 }
 
 export type EventPool = 'event' | 'trap' | 'boss';
@@ -180,7 +188,7 @@ export interface GameEventDef {
 // ---------- 敌人 ----------
 
 /** 像素大手势特写 ID（24×24 手势精灵，战斗中闪现 0.9 秒 + 震屏） */
-export type GestureId = 'yixiafanshang' | '67' | 'nose';
+export type GestureId = 'yixiafanshang' | '67' | 'nose' | 'thumbsup';
 
 /** 战中嘴炮选项的通用效果（数据驱动，引擎统一结算；混沌怪专用） */
 export interface MidEffect {
@@ -297,7 +305,15 @@ export type CompanionId =
   | 'sg_zhuge'
   | 'sg_redhare'
   | 'ct_tentacle'
-  | 'ct_eye';
+  | 'ct_eye'
+  | 'pl_cuiguo'
+  | 'pl_doctor_cat'
+  | 'ap_dogmeat'
+  | 'ap_bot'
+  | 'cy_johnny'
+  | 'cy_drone'
+  | 'ft_cat'
+  | 'ft_pinocchio';
 
 export interface CompanionDef {
   id: CompanionId;
@@ -433,10 +449,128 @@ export interface CombatState {
   /** 生效中的装备/遗物特效 ID */
   specials: string[];
   synergies: Record<SynergyTag, number>;
+  /** 激活中的双羁绊共鸣 */
+  combos: ComboSynergyId[];
+  /** 内卷难度等级（0..5） */
+  heat: number;
+  /** 每日挑战词缀 */
+  dailyMod: DailyModifierId | null;
+  /** 玩家出身 */
+  origin: OriginId;
+  /** 本场单次最高伤害 */
+  maxSingleHit: number;
+  /** 本场玩家是否因敌人攻击/DoT 损失过生命 */
+  tookDamage: boolean;
+  /** 本场已使用的消耗品数 */
+  usedConsumables: number;
   cheatDeathUsed: boolean;
   /** 当前楼层（用于结算显示） */
   floor: number;
   companion: CompanionState | null;
+}
+
+// ---------- 出身 / 随身道具 / 双羁绊 / 每日词缀 / 成就 / 内卷难度 ----------
+
+export type OriginId = 'worker' | 'gambler' | 'cultivator' | 'streamer' | 'hacker' | 'boss_heir';
+
+export interface OriginDef {
+  id: OriginId;
+  name: string;
+  title: string;
+  spriteId: string;
+  desc: string;
+  memeQuote: string;
+  unlockHint: string;
+  stats?: StatBonus;
+  startGoldDelta?: number;
+  startEnergy?: number;
+  startConsumables?: ConsumableId[];
+  extraRerolls?: number;
+  isUnlocked: (meta: MetaState) => boolean;
+}
+
+export type ConsumableId =
+  | 'cons_americano'
+  | 'cons_v50_bucket'
+  | 'cons_keyboard_bomb'
+  | 'cons_uno_reverse'
+  | 'cons_pdd_scissors'
+  | 'cons_redbull_iv'
+  | 'cons_smoke_bomb'
+  | 'cons_muyu_turbo'
+  | 'cons_dice_reroll'
+  | 'cons_hot_search'
+  | 'cons_grass_boat'
+  | 'cons_coffee_bean';
+
+export interface ConsumableDef {
+  id: ConsumableId;
+  name: string;
+  spriteId: string;
+  rarity: Rarity;
+  price: number;
+  usableInExplore: boolean;
+  desc: string;
+  memeQuote: string;
+}
+
+export type ComboSynergyId =
+  | 'combo_moyu_hongwen'
+  | 'combo_hongwen_dugou'
+  | 'combo_chouxiang_kaigua'
+  | 'combo_moyu_guaitan'
+  | 'combo_dugou_kaigua'
+  | 'combo_chouxiang_guaitan';
+
+export interface ComboSynergyDef {
+  id: ComboSynergyId;
+  pair: readonly [SynergyTag, SynergyTag];
+  name: string;
+  emoji: string;
+  color: string;
+  desc: string;
+}
+
+export type DailyModifierId =
+  | 'daily_glass_cannon'
+  | 'daily_chaos_max'
+  | 'daily_half_shop'
+  | 'daily_double_chest'
+  | 'daily_crit_fest'
+  | 'daily_thorn_world'
+  | 'daily_speed_demon'
+  | 'daily_rich_start';
+
+export interface DailyModifierDef {
+  id: DailyModifierId;
+  name: string;
+  emoji: string;
+  color: string;
+  desc: string;
+}
+
+export type AchievementCategory = 'milestone' | 'combat' | 'explore' | 'challenge' | 'collection';
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  desc: string;
+  spriteId: string;
+  rewardPoints: number;
+  category: AchievementCategory;
+}
+
+export interface HeatLevelDef {
+  level: number;
+  name: string;
+  enemyHpMul: number;
+  enemyAtkMul: number;
+  bossHpMul: number;
+  shopPriceMul: number;
+  trapDmgMul: number;
+  startHpMul: number;
+  pointsMul: number;
+  desc: string;
 }
 
 // ---------- 羁绊与属性汇总 ----------
@@ -457,6 +591,7 @@ export interface ComputedStats {
   dodge: number;
   energyGain: number;
   synergies: Record<SynergyTag, SynergyTier>;
+  combos: ComboSynergyId[];
   specials: string[];
 }
 
@@ -503,6 +638,20 @@ export interface PlayerState {
   damageDealt: number;
   /** 本局收集到的梗（物品基底 ID，用于结算「收集梗数」） */
   collectedMemes: string[];
+  /** 玩家开局出身 */
+  origin: OriginId;
+  /** 随身梗道具背包（最多 3 个） */
+  consumables: ConsumableId[];
+  /** 剩余免费刷新商店次数 */
+  shopRerollsLeft: number;
+  /** 本局单发最高伤害 */
+  maxSingleHit: number;
+  /** 本局累计消费货币 */
+  goldSpent: number;
+  /** 本局累计使用消耗品数 */
+  consumablesUsed: number;
+  /** 本局 Boss 战是否受过伤 */
+  tookBossDamage: boolean;
 }
 
 export interface LootOffer {
@@ -513,13 +662,14 @@ export interface LootOffer {
   label: string;
 }
 
-export type ShopOfferKind = 'item' | 'heal' | 'buff';
+export type ShopOfferKind = 'item' | 'heal' | 'buff' | 'consumable';
 
 export interface ShopOffer {
   id: string;
   kind: ShopOfferKind;
   item: ItemInstance | null;
   relicId: string | null;
+  consumableId?: ConsumableId;
   price: number;
   sold: boolean;
   label: string;
@@ -527,7 +677,7 @@ export interface ShopOffer {
   spriteId: string;
 }
 
-/** 18 个结局 + 未定 */
+/** 30 个结局 + 未定 */
 export type EndingKind =
   | 'none'
   | 'corp_normal'
@@ -547,7 +697,19 @@ export type EndingKind =
   | 'sanguo_unify'
   | 'cthulhu_normal'
   | 'cthulhu_rule_master'
-  | 'cthulhu_alg_god';
+  | 'cthulhu_alg_god'
+  | 'palace_normal'
+  | 'palace_empress'
+  | 'palace_milktea'
+  | 'apocalypse_normal'
+  | 'apocalypse_fusion'
+  | 'apocalypse_livestream'
+  | 'cyber_normal'
+  | 'cyber_burn'
+  | 'cyber_pet'
+  | 'fairy_normal'
+  | 'fairy_charter'
+  | 'fairy_apple_corp';
 
 /** 上局记忆（跨局因果） */
 export interface RunMemory {
@@ -589,6 +751,14 @@ export interface RunState {
   ending: EndingKind;
   /** 上局记忆（同位面时携带，用于前世墓碑 / Boss 嘲讽） */
   memory: RunMemory | null;
+  /** 内卷难度等级（0..5） */
+  heat: number;
+  /** 每日挑战日期键（非每日挑战为 null） */
+  dailyDate: string | null;
+  /** 每日挑战词缀 ID */
+  dailyMod: DailyModifierId | null;
+  /** 本局结算新解锁的成就 ID 列表 */
+  newAchievements: string[];
   startedAt: number;
 }
 
@@ -625,6 +795,20 @@ export interface MetaState {
   chaosMode: boolean;
   /** 首次通关任意位面后永久解锁常驻跟班「眼神清澈的赛博大黄」 */
   starterCompanionUnlocked: boolean;
+  /** 已解锁成就 ID */
+  achievements: string[];
+  /** 选中的默认出身 */
+  selectedOrigin: OriginId;
+  /** 选中的内卷等级（0..5） */
+  selectedHeat: number;
+  /** 历史通关过的最高内卷等级 */
+  maxHeatCleared: number;
+  /** 最近完成每日挑战的日期键 */
+  dailyCompletedDate: string | null;
+  /** 历史累计消费货币 */
+  totalGoldSpent: number;
+  /** 历史最高单发伤害 */
+  maxSingleHit: number;
 }
 
 /** 战斗终结演出缓冲态：won / lost 判定后先播 outro，播完或点击上半屏跳过后再结算 */

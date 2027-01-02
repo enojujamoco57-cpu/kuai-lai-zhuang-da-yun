@@ -11,6 +11,10 @@ const STAIRS_LABEL: Record<string, string> = {
   world_campus: '楼梯口',
   world_sanguo: '渡江渡口',
   world_cthulhu: '午夜电梯',
+  world_palace: '宫门轿辇',
+  world_apocalypse: '避难所闸门',
+  world_cyber: '超高速磁浮梯',
+  world_fairy: '魔法传送树洞',
 };
 
 /** 上半屏像素舞台：按阶段切换 迷雾地图 / 像素战斗 / 事件插画；终结演出期间点击可跳过 */

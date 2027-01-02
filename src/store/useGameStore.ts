@@ -4,43 +4,63 @@
 // =============================================================================
 
 import { create } from 'zustand';
-import type { CombatState, EndingKind, EventPool, MapTile, MetaState, OutroState, RunState, WorldId } from '../engine/types';
+import type {
+  CombatState,
+  DailyModifierId,
+  EndingKind,
+  EventPool,
+  MapTile,
+  MetaState,
+  OriginId,
+  OutroState,
+  RunState,
+  WorldId,
+} from '../engine/types';
 import type { CodexKind } from '../data/talents';
-import { BASE_PLAYER } from '../engine/config';
+import { BASE_PLAYER, CONSUMABLE_MAX, getHeatLevel } from '../engine/config';
 import { chaosIntrudes, setChaosMode } from '../engine/chaosMode';
 import { getStorage, STORAGE_KEYS } from '../platform/storage';
 import { playSfx } from '../platform/audio';
 import { canClickTile, cloneGrid, findStart, generateAllFloors, updateReachable } from '../engine/mapGenerator';
-import { applyMidChoice, castUlt, createCombat, fleeCombat, tickCombat } from '../engine/combatEngine';
+import { applyMidChoice, castUlt, createCombat, fleeCombat, tickCombat, useConsumableInCombat } from '../engine/combatEngine';
 import {
+  acquireConsumable,
   acquireItem,
   addEnergy,
   addGold,
+  applyRunStartPerks,
   battleGoldNotes,
   clearTile,
   companionOnExplore,
   createEmptyRun,
   currencyName,
+  discardConsumable as discardConsumableAction,
   dogPickup,
   enterFloor,
   getStats,
   grantName,
   healPlayer,
   openChest,
+  postBattleHealPct,
   pushLog,
   reachStairs,
+  rerollShopOffers,
   resolveEmptyTile,
   resolveEquipDecision,
   revealTile,
   setFlag,
   upgradeSlot,
+  useConsumableOutOfCombat,
   withGrid,
 } from '../engine/runActions';
 import { choiceAvailable, choiceHidden, contextOf, eventById, pickEvent, resolveChoice } from '../engine/eventEngine';
 import {
-  applyRunResult,
+  BOSS_DEBUFF_FLAGS,
+  DEBUFF_ENDINGS,
   calcMemePoints,
+  normalizeMeta,
   pickRandomWorld,
+  settleRunMeta,
   startingGold,
   startingRelic,
   talentStatBonus,
@@ -51,66 +71,34 @@ import { blindBoxEquipment, appraiseGrants, generateLootOffers, generateShopOffe
 import { pickChaosEnemyId } from '../data/chaosMemePack';
 import { getItem } from '../data/items';
 import { enemyGold, getEnemy } from '../data/enemies';
-import { getWorld } from '../data/worlds';
+import { getWorld, WORLD_IDS } from '../data/worlds';
 import { flavorOf, pickLine } from '../data/flavor';
+import { getOrigin, isOriginUnlocked } from '../data/origins';
+import { getDailyChallenge, getDailyModifier, todayDateKey } from '../data/dailyModifiers';
 
 export type Screen = 'title' | 'intro' | 'run';
 export type StartMode = 'random' | 'direct';
-export type MetaTab = 'talents' | 'codex' | null;
-export type DrawerTab = 'equipment' | 'relics' | 'synergy' | 'companion' | null;
+export type MetaTab = 'talents' | 'codex' | 'achievements' | null;
+export type DrawerTab = 'equipment' | 'relics' | 'synergy' | 'companion' | 'consumables' | null;
 export type Speed = 1 | 2;
 
 export interface IntroState {
   worldId: WorldId;
   mode: StartMode;
+  /** 是否为每日挑战 */
+  isDaily?: boolean;
+  /** 每日挑战日期键 */
+  dailyDate?: string | null;
+  /** 每日挑战词缀 */
+  dailyMod?: DailyModifierId | null;
   /** 每次开场动画的唯一 key（用于重置 Canvas 状态） */
   key: number;
 }
 
 export { getStats, pushLog };
 
-const EMPTY_CODEX = { items: [], events: [], deaths: [], enemies: [], endings: [], companions: [] };
-
-const DEFAULT_META: MetaState = {
-  memePoints: 0,
-  talents: {},
-  codex: { ...EMPTY_CODEX },
-  runs: 0,
-  wins: 0,
-  bestFloor: 0,
-  totalKills: 0,
-  visitedWorlds: [],
-  clearedWorlds: [],
-  lastRunMemory: null,
-  chaosMode: true,
-  starterCompanionUnlocked: false,
-};
-
 function loadMeta(): MetaState {
-  const saved = getStorage().get<Partial<MetaState>>(STORAGE_KEYS.meta);
-  if (!saved) return { ...DEFAULT_META, talents: {}, codex: { ...EMPTY_CODEX } };
-  const codex = saved.codex ?? ({} as MetaState['codex']);
-  // v1.0 存档迁移：当时只有大厂深渊一个位面
-  const legacyWorlds: WorldId[] = (saved.runs ?? 0) > 0 ? ['world_corp'] : [];
-  return {
-    ...DEFAULT_META,
-    ...saved,
-    talents: { ...(saved.talents ?? {}) },
-    visitedWorlds: saved.visitedWorlds ?? legacyWorlds,
-    clearedWorlds: saved.clearedWorlds ?? ((saved.wins ?? 0) > 0 ? ['world_corp'] : []),
-    lastRunMemory: saved.lastRunMemory ?? null,
-    // v1.3 之前的存档没有该字段：默认 chaos（彻底发疯）
-    chaosMode: saved.chaosMode ?? true,
-    starterCompanionUnlocked: saved.starterCompanionUnlocked ?? ((saved.wins ?? 0) > 0),
-    codex: {
-      items: codex.items ?? [],
-      events: codex.events ?? [],
-      deaths: codex.deaths ?? [],
-      enemies: codex.enemies ?? [],
-      endings: codex.endings ?? [],
-      companions: codex.companions ?? [],
-    },
-  };
+  return normalizeMeta(getStorage().get<Partial<MetaState>>(STORAGE_KEYS.meta));
 }
 
 const INITIAL_META = loadMeta();
@@ -122,41 +110,6 @@ function revealLineFor(tile: MapTile, worldId: WorldId): string {
   const name = getEnemy(tile.payloadId)?.name ?? '未知生物';
   return pickLine(fl.reveal[tile.type], '').replace('{name}', name);
 }
-
-/** Boss 门前选择写入的 flag → Boss 战削弱 ID */
-const BOSS_DEBUFF_FLAGS: Record<string, string> = {
-  boss_power_cut: 'power_cut',
-  boss_takeover: 'takeover',
-  boss_moyu_utopia: 'moyu_utopia',
-  boss_xx_nuke: 'physics_nuke',
-  boss_xx_ecom: 'tuihun_ecom',
-  boss_xx_pdd: 'pdd',
-  boss_ik_deal: 'konbini_deal',
-  boss_ik_truck: 'truck',
-  boss_cp_gpa4: 'campus_gpa4',
-  boss_cp_dropout: 'campus_dropout',
-  boss_sg_dance: 'sanguo_dance',
-  boss_sg_unify: 'sanguo_unify',
-  boss_ct_rule: 'cthulhu_rule_master',
-  boss_ct_unplug: 'cthulhu_alg_god',
-  boss_retorted: 'retort',
-};
-
-/** 隐藏结局优先级（同时满足多条线时取更稀有/更前置的） */
-const DEBUFF_ENDINGS: [string, EndingKind][] = [
-  ['takeover', 'corp_takeover'],
-  ['moyu_utopia', 'corp_moyu_utopia'],
-  ['physics_nuke', 'xiuxian_physics'],
-  ['tuihun_ecom', 'xiuxian_tuihun'],
-  ['konbini_deal', 'isekai_konbini'],
-  ['truck', 'isekai_truck'],
-  ['campus_gpa4', 'campus_gpa4'],
-  ['campus_dropout', 'campus_dropout'],
-  ['sanguo_dance', 'sanguo_dance'],
-  ['sanguo_unify', 'sanguo_unify'],
-  ['cthulhu_rule_master', 'cthulhu_rule_master'],
-  ['cthulhu_alg_god', 'cthulhu_alg_god'],
-];
 
 /** 根据 flags 汇总 Boss 战前置削弱 */
 export function bossDebuffsFromFlags(run: RunState): string[] {
@@ -317,6 +270,12 @@ interface GameStore {
   setAutoPaused: (paused: boolean) => void;
   /** 抽象浓度开关：true = chaos（彻底发疯）/ false = normal（文明打工人），持久化并同步引擎 */
   setChaosMode: (on: boolean) => void;
+  /** 选择开局出身（校验解锁并持久化） */
+  selectOrigin: (id: OriginId) => void;
+  /** 选择内卷难度等级（0..5，持久化） */
+  selectHeat: (level: number) => void;
+  /** 开启今日每日挑战（进入大运重卡开场） */
+  startDailyRun: () => void;
   startIntro: (mode: StartMode, worldId?: WorldId) => void;
   finishIntro: () => void;
   goTitle: () => void;
@@ -326,7 +285,7 @@ interface GameStore {
   closeDrawer: () => void;
   toggleSpeed: () => void;
   togglePause: () => void;
-  newRun: (worldId: WorldId, mode: StartMode) => void;
+  newRun: (worldId: WorldId, mode: StartMode, daily?: { dateKey: string; modId: DailyModifierId } | null) => void;
   upgradeTalent: (id: string) => void;
   unlockCodex: (kind: CodexKind, id: string) => void;
 
@@ -341,6 +300,10 @@ interface GameStore {
   flee: () => void;
   castUlt: () => void;
   chooseMidBattle: (index: number) => void;
+  /** 使用随身梗道具（战斗中 / 探索阶段自适应） */
+  useConsumable: (index: number) => void;
+  /** 变卖随身梗道具 */
+  discardConsumable: (index: number) => void;
   /** 点击上半屏跳过终结演出，立即结算 */
   skipOutro: () => void;
   chooseLoot: (index: number) => void;
@@ -350,24 +313,27 @@ interface GameStore {
   chooseEvent: (choiceId: string) => void;
   openShop: (baseRun?: RunState) => void;
   buyShop: (offerId: string) => void;
+  /** 刷新黑市货架（优先消耗免费刷新券） */
+  rerollShop: () => void;
   leaveShop: () => void;
   quitRun: () => void;
 }
 
 export const useGameStore = create<GameStore>()((set, get) => {
   /**
-   * 统一提交 run：若本局在此结束（阵亡/通关）且尚未结算，则一次性发放梗能量并写入局外存档
-   * （含位面解锁、上局记忆、结局 / 死因 / 跟班图鉴）。
+   * 统一提交 run：若本局在此结束（阵亡/通关）且尚未结算，则一次性发放梗能量、
+   * 结算 24 项成就并写入局外存档（含位面解锁、上局记忆、结局 / 死因 / 跟班图鉴）。
    */
   const commit = (next: RunState) => {
     if ((next.phase === 'dead' || next.phase === 'victory') && !next.settled) {
       const prevMeta = get().meta;
       const settlement = calcMemePoints(next);
-      const meta = applyRunResult(prevMeta, next, settlement);
+      const { meta, newAchievements } = settleRunMeta(prevMeta, next, settlement);
       const firstClearUnlock = next.phase === 'victory' && !prevMeta.starterCompanionUnlocked && meta.starterCompanionUnlocked;
       getStorage().set(STORAGE_KEYS.meta, meta);
+      if (newAchievements.length > 0) playSfx('achievement');
       set({
-        run: { ...next, settled: true, settlement },
+        run: { ...next, settled: true, settlement, newAchievements: newAchievements.map((a) => a.id) },
         meta,
         combat: null,
         drawerTab: null,
@@ -397,19 +363,71 @@ export const useGameStore = create<GameStore>()((set, get) => {
     dismissStarterCompanionStory: () => set({ showStarterCompanionStory: false }),
 
     // ------------------------------------------------------------------ 开场
+    selectOrigin: (id) => {
+      const meta = get().meta;
+      if (!isOriginUnlocked(id, meta)) return;
+      playSfx('click');
+      const next: MetaState = { ...meta, selectedOrigin: id };
+      getStorage().set(STORAGE_KEYS.meta, next);
+      set({ meta: next });
+    },
+
+    selectHeat: (level) => {
+      const clamped = Math.max(0, Math.min(5, Math.floor(level)));
+      playSfx('click');
+      const next: MetaState = { ...get().meta, selectedHeat: clamped };
+      getStorage().set(STORAGE_KEYS.meta, next);
+      set({ meta: next });
+    },
+
+    startDailyRun: () => {
+      playSfx('click');
+      stopCombatLoop();
+      const spec = getDailyChallenge(todayDateKey(), WORLD_IDS);
+      set({
+        screen: 'intro',
+        intro: {
+          worldId: spec.worldId,
+          mode: 'direct',
+          isDaily: true,
+          dailyDate: spec.dateKey,
+          dailyMod: spec.modId,
+          key: Date.now(),
+        },
+        run: null,
+        combat: null,
+        outro: null,
+        metaTab: null,
+        drawerTab: null,
+        showStarterCompanionStory: false,
+      });
+    },
+
     startIntro: (mode, worldId) => {
       playSfx('click');
       stopCombatLoop();
       const meta = get().meta;
       const direct = mode === 'direct' && !!worldId && worldUnlocked(meta, worldId);
       const target: WorldId = direct && worldId ? worldId : pickRandomWorld(meta);
-      set({ screen: 'intro', intro: { worldId: target, mode: direct ? 'direct' : 'random', key: Date.now() }, run: null, combat: null, outro: null, metaTab: null, drawerTab: null, showStarterCompanionStory: false });
+      set({
+        screen: 'intro',
+        intro: { worldId: target, mode: direct ? 'direct' : 'random', isDaily: false, dailyDate: null, dailyMod: null, key: Date.now() },
+        run: null,
+        combat: null,
+        outro: null,
+        metaTab: null,
+        drawerTab: null,
+        showStarterCompanionStory: false,
+      });
     },
 
     finishIntro: () => {
       const s = get();
       if (s.screen !== 'intro' || !s.intro) return;
-      get().newRun(s.intro.worldId, s.intro.mode);
+      const daily = s.intro.isDaily && s.intro.dailyDate && s.intro.dailyMod
+        ? { dateKey: s.intro.dailyDate, modId: s.intro.dailyMod }
+        : null;
+      get().newRun(s.intro.worldId, s.intro.mode, daily);
     },
 
     goTitle: () => {
@@ -445,7 +463,7 @@ export const useGameStore = create<GameStore>()((set, get) => {
       set((s) => ({ manualPaused: !s.manualPaused }));
     },
 
-    newRun: (worldId, mode) => {
+    newRun: (worldId, mode, daily = null) => {
       stopCombatLoop();
       const meta = get().meta;
       const world = getWorld(worldId);
@@ -455,12 +473,21 @@ export const useGameStore = create<GameStore>()((set, get) => {
       const bonus = talentStatBonus(meta.talents);
       const relic = startingRelic(meta.talents, worldId);
       const starterComp = meta.starterCompanionUnlocked ? 'cyber_dog' : null;
+      const origin: OriginId = isOriginUnlocked(meta.selectedOrigin, meta) ? meta.selectedOrigin : 'worker';
+      const heat = daily ? 0 : Math.max(0, Math.min(5, meta.selectedHeat ?? 0));
+      const baseRun = createEmptyRun(worldId, {
+        origin,
+        heat,
+        dailyDate: daily?.dateKey ?? null,
+        dailyMod: daily?.modId ?? null,
+      });
+
       let run: RunState = {
-        ...createEmptyRun(worldId),
+        ...baseRun,
         maps,
         bonus,
         player: {
-          ...createEmptyRun(worldId).player,
+          ...baseRun.player,
           x: start.x,
           y: start.y,
           gold: startingGold(meta.talents, BASE_PLAYER.gold),
@@ -486,7 +513,7 @@ export const useGameStore = create<GameStore>()((set, get) => {
 
       // 随机撞大运专属：起手盲盒福利（一叠货币 或 一件白装）
       let boxLine = '';
-      if (mode === 'random') {
+      if (mode === 'random' && !daily) {
         if (Math.random() < 0.5) {
           const amount = 20 + Math.floor(Math.random() * 11);
           run = addGold(run, amount);
@@ -507,9 +534,20 @@ export const useGameStore = create<GameStore>()((set, get) => {
         }
       }
 
-      const maxHp = getStats(run).maxHp;
-      run = { ...run, player: { ...run.player, hp: maxHp } };
+      // 统一应用出身 / 新天赋（百宝袋・熟客券）/ 每日词缀 / 内卷开局 HP 缩放
+      run = applyRunStartPerks(run, meta.talents);
       run = enterFloor(run, 1);
+
+      const originDef = getOrigin(origin);
+      run = pushLog(run, `🎭 出身「${originDef.name}」：${originDef.title}`, 'system');
+      if (heat > 0) {
+        const hd = getHeatLevel(heat);
+        run = pushLog(run, `🔥 内卷难度 Lv.${hd.level}「${hd.name}」：${hd.desc}`, 'danger');
+      }
+      if (daily) {
+        const dm = getDailyModifier(daily.modId);
+        run = pushLog(run, `📅 每日挑战（${daily.dateKey}）词缀「${dm?.emoji ?? ''} ${dm?.name ?? daily.modId}」：${dm?.desc ?? ''}`, 'synergy');
+      }
       if (boxLine) run = pushLog(run, boxLine, 'loot');
       if (starterComp) run = pushLog(run, '🐕 眼神清澈的赛博大黄摇着尾巴跟了上来：「汪！今天去哪翻垃圾桶？」', 'meme');
       if (relic) run = pushLog(run, `🌟 天选玩梗人：开局获赠「${getItem(relic)?.name}」`, 'loot');
@@ -566,10 +604,10 @@ export const useGameStore = create<GameStore>()((set, get) => {
       switch (cur.type) {
         case 'monster':
         case 'elite': {
-          // 次元裂缝：混沌精英怪 12% 概率全位面乱入（受抽象浓度开关控制），乱入时按精英结算
+          // 次元裂缝：混沌精英怪 12% 概率全位面乱入（受抽象浓度开关控制，每日彻底发疯日提升至 25%）
           let enemyId = cur.payloadId ?? world.monsterIds[0];
           let isElite = cur.type === 'elite';
-          if (chaosIntrudes()) {
+          if (chaosIntrudes() || (run.dailyMod === 'daily_chaos_max' && Math.random() < 0.25)) {
             enemyId = pickChaosEnemyId();
             isElite = true;
             next = pushLog(next, '🌀 次元裂缝裂开！一只抽象乱入精英怪踩着弹幕走了出来……', 'danger');
@@ -616,7 +654,11 @@ export const useGameStore = create<GameStore>()((set, get) => {
       const stats = getStats(run);
       const def = getEnemy(enemyId);
       // 混沌乱入怪一律按精英结算（触发半血嘴炮 + 必掉混沌盲盒）
-      const combat = createCombat(run.player, stats, enemyId, isElite || !!def?.chaos, run.floor, bossDebuffs);
+      const combat = createCombat(run.player, stats, enemyId, isElite || !!def?.chaos, run.floor, bossDebuffs, null, {
+        heat: run.heat,
+        dailyMod: run.dailyMod,
+        origin: run.player.origin,
+      });
       let next: RunState = {
         ...run,
         phase: combat.phase === 'midChoice' ? 'midChoice' : 'combat',
@@ -652,6 +694,8 @@ export const useGameStore = create<GameStore>()((set, get) => {
         elitesKilled: run.player.elitesKilled + (c.isElite ? 1 : 0),
         bossesKilled: run.player.bossesKilled + (c.isBoss ? 1 : 0),
         damageDealt: run.player.damageDealt + c.damageDealt,
+        maxSingleHit: Math.max(run.player.maxSingleHit ?? 0, c.maxSingleHit ?? 0),
+        tookBossDamage: run.player.tookBossDamage || (c.isBoss && c.tookDamage),
       };
       let next: RunState = { ...run, player: p, phase: 'loot', lootSource: c.enemyId };
       next = clearTile(next, p.x, p.y);
@@ -662,8 +706,7 @@ export const useGameStore = create<GameStore>()((set, get) => {
         next = addGold(next, dog.amount);
         next = pushLog(next, `${dog.line} ${cur}`, 'meme');
       }
-      const specials = getStats(next).specials;
-      const healPct = specials.includes('post_battle_heal') ? 0.15 : specials.includes('cp_hotpot') ? 0.12 : specials.includes('slime_bottle') ? 0.1 : 0;
+      const healPct = postBattleHealPct(next);
       if (healPct > 0) {
         const amount = Math.round(getStats(next).maxHp * healPct);
         p = { ...next.player, hp: Math.min(getStats(next).maxHp, next.player.hp + amount) };
@@ -675,7 +718,7 @@ export const useGameStore = create<GameStore>()((set, get) => {
         next = { ...next, phase: 'victory', ending, lootOffers: [] };
         next = pushLog(next, `🏆 你击败了「${c.enemy.name}」！${world.shortName}通关！`, 'good');
       } else {
-        let offers = generateLootOffers(next.player, c.floor, run.worldId, c.isElite, false);
+        let offers = generateLootOffers(next.player, c.floor, run.worldId, c.isElite, false, { dailyMod: run.dailyMod });
         // 次元裂缝乱入精英：必掉混沌盲盒（首格替换为混沌装备）
         if (def?.chaos) {
           offers = withChaosBox(next.player, c.floor, offers);
@@ -719,7 +762,18 @@ export const useGameStore = create<GameStore>()((set, get) => {
       const c = get().combat;
       const run = get().run;
       if (!c || !run) return;
-      let next: RunState = { ...run, player: { ...run.player, hp: 0 }, phase: 'dead', deathSource: c.enemyId };
+      let next: RunState = {
+        ...run,
+        player: {
+          ...run.player,
+          hp: 0,
+          damageDealt: run.player.damageDealt + c.damageDealt,
+          maxSingleHit: Math.max(run.player.maxSingleHit ?? 0, c.maxSingleHit ?? 0),
+          tookBossDamage: run.player.tookBossDamage || (c.isBoss && c.tookDamage),
+        },
+        phase: 'dead',
+        deathSource: c.enemyId,
+      };
       next = pushLog(next, `‼ 你被「${c.enemy.name}」击倒了。`, 'danger');
       set({ combat: null, drawerTab: null });
       commit(next);
@@ -731,7 +785,16 @@ export const useGameStore = create<GameStore>()((set, get) => {
       const run = get().run;
       if (!c || !run) return;
       const cur = currencyName(run);
-      let next: RunState = { ...run, phase: 'explore', player: { ...run.player, hp: Math.min(c.player.hp, getStats(run).maxHp), energy: c.energy } };
+      let next: RunState = {
+        ...run,
+        phase: 'explore',
+        player: {
+          ...run.player,
+          hp: Math.min(c.player.hp, getStats(run).maxHp),
+          energy: c.energy,
+          maxSingleHit: Math.max(run.player.maxSingleHit ?? 0, c.maxSingleHit ?? 0),
+        },
+      };
       next = revealTile(next, run.player.x, run.player.y);
       next = addGold(next, 5);
       next = pushLog(next, `🏃 溜了溜了！「${c.enemy.name}」还在原地懵着。你顺手摸走了 5 ${cur}`, 'good');
@@ -780,6 +843,62 @@ export const useGameStore = create<GameStore>()((set, get) => {
         run: pushLog({ ...run, phase: 'combat' }, `🗣️ 战中嘴炮：${c.midLine} → 你选择「${opt?.text ?? ''}」（${opt?.desc ?? ''}）`, 'combat'),
       });
       if (next.phase === 'won' || next.phase === 'lost') beginOutro(next);
+    },
+
+    useConsumable: (index) => {
+      const s = get();
+      const run = s.run;
+      if (!run || run.phase === 'dead' || run.phase === 'victory') return;
+      const id = run.player.consumables[index];
+      if (!id) return;
+
+      // 战斗中使用
+      if (s.combat) {
+        if (s.outro || s.combat.phase !== 'running') return;
+        const res = useConsumableInCombat(s.combat, id);
+        if (res.combat === s.combat) return;
+        playSfx('consumable');
+        const nextList = run.player.consumables.filter((_, i) => i !== index);
+        const nextBonus = {
+          ...run.bonus,
+          hp: (run.bonus.hp ?? 0) + (res.permHp ?? 0),
+          atk: (run.bonus.atk ?? 0) + (res.permAtk ?? 0),
+        };
+        let nextRun: RunState = {
+          ...run,
+          bonus: nextBonus,
+          phase: res.combat.phase === 'midChoice' ? 'midChoice' : run.phase,
+          player: {
+            ...run.player,
+            hp: res.combat.player.hp,
+            energy: res.combat.energy,
+            consumables: nextList,
+            consumablesUsed: (run.player.consumablesUsed ?? 0) + 1,
+            maxSingleHit: Math.max(run.player.maxSingleHit ?? 0, res.combat.maxSingleHit ?? 0),
+          },
+        };
+        nextRun = pushLog(nextRun, res.log, 'combat');
+        set({ combat: res.combat, run: nextRun });
+        if (res.combat.phase === 'won' || res.combat.phase === 'lost') beginOutro(res.combat);
+        return;
+      }
+
+      // 局外探索阶段使用
+      const res = useConsumableOutOfCombat(run, index);
+      if (!res.used) {
+        commit(pushLog(run, res.log, 'normal'));
+        return;
+      }
+      playSfx('consumable');
+      commit(res.run);
+    },
+
+    discardConsumable: (index) => {
+      const s = get();
+      const run = s.run;
+      if (!run || s.combat || run.phase === 'dead' || run.phase === 'victory') return;
+      playSfx('click');
+      commit(discardConsumableAction(run, index));
     },
 
     skipOutro: () => {
@@ -921,10 +1040,21 @@ export const useGameStore = create<GameStore>()((set, get) => {
       if (!run || run.phase !== 'shop') return;
       const offer = run.shopOffers.find((o) => o.id === offerId);
       if (!offer || offer.sold) return;
-      const price = shopPriceOf(offer.price, run.player);
+      if (offer.kind === 'consumable' && run.player.consumables.length >= CONSUMABLE_MAX) {
+        commit(pushLog(run, `🎒 随身道具栏已满（${CONSUMABLE_MAX}/${CONSUMABLE_MAX}），请先使用或出售后再购买！`, 'normal'));
+        return;
+      }
+      const price = shopPriceOf(offer.price, run.player, { heat: run.heat, dailyMod: run.dailyMod });
       if (run.player.gold < price) return;
       const cur = currencyName(run);
-      let next: RunState = { ...run, player: { ...run.player, gold: run.player.gold - price } };
+      let next: RunState = {
+        ...run,
+        player: {
+          ...run.player,
+          gold: run.player.gold - price,
+          goldSpent: (run.player.goldSpent ?? 0) + price,
+        },
+      };
       if (offer.kind === 'item' && offer.item) {
         playSfx('loot');
         next = acquireItem(next, { kind: 'equipment', instance: offer.item });
@@ -933,6 +1063,9 @@ export const useGameStore = create<GameStore>()((set, get) => {
         playSfx('loot');
         next = acquireItem(next, { kind: 'relic', relicId: offer.relicId });
         get().unlockCodex('items', offer.relicId);
+      } else if (offer.kind === 'consumable' && offer.consumableId) {
+        playSfx('loot');
+        next = acquireConsumable(next, offer.consumableId).run;
       } else if (offer.kind === 'heal') {
         playSfx('heal');
         next = healPlayer(next, Math.round(getStats(next).maxHp * 0.35), `☕ ${getWorld(run.worldId).healNameBig}：回复 35% HP`);
@@ -945,6 +1078,15 @@ export const useGameStore = create<GameStore>()((set, get) => {
       next = pushLog(next, `🛒 花费 ${price} ${cur}购入「${offer.label || grantName(next.pendingItem)}」`, 'loot');
       set({ drawerTab: null });
       commit(next);
+    },
+
+    rerollShop: () => {
+      const run = get().run;
+      if (!run || run.phase !== 'shop') return;
+      const res = rerollShopOffers(run);
+      if (!res.ok) return;
+      playSfx('click');
+      commit(res.run);
     },
 
     leaveShop: () => {
